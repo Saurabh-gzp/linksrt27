@@ -8,7 +8,7 @@ import json, os, re, threading, time, urllib.request, urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "v2.3"
+VERSION = "v3.0"
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 MONGO_URI = os.environ.get("MONGO_URI", "")
 OWNER_ID = int(os.environ.get("OWNER_ID", "8967004608") or 0)
@@ -128,7 +128,7 @@ def shorten_all(url):
             except Exception: results[name] = None
     return [(name, results.get(name)) for name, _ in EXTERNAL]
 
-# ---------------- telegram ----------------
+# ---------------- telegram (button-based UI, Bot API 10.5) ----------------
 def tg(method, payload=None, timeout=35):
     data = json.dumps(payload or {}).encode()
     req = urllib.request.Request(f"https://api.telegram.org/bot{BOT_TOKEN}/{method}",
@@ -136,17 +136,27 @@ def tg(method, payload=None, timeout=35):
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read().decode())
 
-def send(chat_id, text, buttons=None):
-    payload = {"chat_id": chat_id, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True}
+def send(chat_id, text, buttons=None, reply_keyboard=None):
+    payload = {"chat_id": chat_id, "text": text, "parse_mode": "HTML",
+               "link_preview_options": {"is_disabled": True}}
     if buttons: payload["reply_markup"] = {"inline_keyboard": buttons}
+    elif reply_keyboard: payload["reply_markup"] = reply_keyboard
     try: return tg("sendMessage", payload)
     except Exception as e: print("send failed:", e, flush=True)
+
+def edit(chat_id, message_id, text, buttons=None):
+    payload = {"chat_id": chat_id, "message_id": message_id, "text": text,
+               "parse_mode": "HTML", "link_preview_options": {"is_disabled": True}}
+    if buttons: payload["reply_markup"] = {"inline_keyboard": buttons}
+    try: return tg("editMessageText", payload)
+    except Exception:
+        return send(chat_id, text, buttons)
 
 def esc(s): return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 rate = {}
 pending_broadcast = set()
-pending_page = {}  # user_id -> long_url waiting for page choice
+pending_page = {}  # user_id -> long_url waiting for category/page choice
 
 def list_categories():
     try:
@@ -192,20 +202,103 @@ def rate_ok(user_id):
     hits.append(now); rate[user_id] = hits
     return len(hits) <= 20
 
+# ----- menus -----
+def main_menu_buttons(user_id):
+    rows = [[{"text": "🔗 Shorten a Link", "callback_data": "menu:shorten"}],
+            [{"text": "🕘 My History", "callback_data": "menu:history"},
+             {"text": "❓ Help", "callback_data": "menu:help"}],
+            [{"text": "🌐 Website", "url": BASE_URL}]]
+    if user_id == OWNER_ID:
+        rows.insert(2, [{"text": "👑 Admin Panel", "callback_data": "menu:admin"}])
+    return rows
+
+def reply_keyboard(user_id):
+    rows = [[{"text": "🔗 Shorten"}, {"text": "🕘 History"}],
+            [{"text": "❓ Help"}]]
+    if user_id == OWNER_ID:
+        rows[1].append({"text": "👑 Admin"})
+    return {"keyboard": rows, "resize_keyboard": True, "is_persistent": True,
+            "input_field_placeholder": "Paste a long link here…"}
+
+HOME_TEXT = ("🔗 <b>Link Shortener</b>\n\n"
+             "Send me any long link — I shorten it on <b>7 free shorteners</b> at once: "
+             "is.gd, TinyURL, spoo.me, clck.ru, URLVanish, v.gd, da.gd.\n\n"
+             "🛡 <b>Verification</b> — visitor verifies first, then reaches your link\n"
+             "🚀 <b>Direct</b> — straight short links\n\n"
+             "Tap a button or just paste a link 👇")
+
+HELP_TEXT = ("❓ <b>How it works</b>\n\n"
+             "1️⃣ Paste a long link\n"
+             "2️⃣ Choose <b>Verification</b> or <b>Direct</b>\n"
+             "3️⃣ Verification me page choose karo — Cloudflare ya Security Checkpoint\n"
+             "4️⃣ Get short links from all 7 shorteners + QR code\n\n"
+             "Commands: /start /history /help")
+
+def home(chat_id, user_id, message_id=None):
+    if message_id:
+        edit(chat_id, message_id, HOME_TEXT, main_menu_buttons(user_id))
+    else:
+        send(chat_id, HOME_TEXT, main_menu_buttons(user_id))
+        send(chat_id, "👇 Quick buttons on kar diye hain neeche.",
+             reply_keyboard=reply_keyboard(user_id))
+
+def history_text(user_id):
+    rows = store.user_history(user_id)
+    if not rows:
+        return "🕘 <b>My History</b>\n\nNo links yet. Tap 🔗 Shorten a Link to start."
+    lines = []
+    for d in rows:
+        first = next(iter(d.get("results", {}).values()), "-")
+        lines.append(f"• <code>{esc(first)}</code>\n  {esc(d['long_url'][:80])}")
+    return "🕘 <b>My History</b>\n\n" + "\n".join(lines)
+
+def admin_text():
+    users, total, today = store.stats()
+    return (f"👑 <b>Admin Panel</b>\n\n"
+            f"👥 Users: <b>{users}</b>\n"
+            f"🔗 Links shortened: <b>{total}</b>\n"
+            f"📅 Today: <b>{today}</b>\n"
+            f"🗄 Storage: {'MongoDB' if store.mongo else 'memory ⚠️'}\n"
+            f"🛡 Pages: {', '.join(list_pages()) or '-'}\n"
+            f"⚙️ Version: {VERSION}")
+
 def do_shorten(chat_id, user_id, url, gate_page=None):
-    send(chat_id, "⏳ Shortening on every free shortener…")
+    try: tg("sendChatAction", {"chat_id": chat_id, "action": "typing"})
+    except Exception: pass
+    wait = send(chat_id, "⏳ Shortening on every free shortener…")
+    wait_id = (wait or {}).get("result", {}).get("message_id")
     rows = shorten_all(url)
     store.save_history(user_id, url, rows)
     ok = [(n, l) for n, l in rows if l]
     lines = [f"• <b>{n}</b>: <code>{esc(l)}</code>" if l else f"• <b>{n}</b>: ❌ not responding"
              for n, l in rows]
-    buttons = None
+    buttons = []
     if ok:
-        buttons = [[{"text": "📷 QR code", "callback_data": "qr:" + ok[0][1][:60]},
-                    {"text": "🕘 My history", "callback_data": "history"}]]
+        buttons.append([{"text": "📋 Copy first link", "copy_text": {"text": ok[0][1]}},
+                        {"text": "📷 QR code", "callback_data": "qr:" + ok[0][1][:60]}])
+    buttons.append([{"text": "🔗 Shorten another", "callback_data": "menu:shorten"},
+                    {"text": "🕘 History", "callback_data": "menu:history"}])
+    buttons.append([{"text": "🏠 Home", "callback_data": "menu:home"}])
     note = f"\n🛡 Page: <b>{esc(page_label(gate_page))}</b> verification, then redirect" if gate_page else ""
-    send(chat_id, "✅ <b>Your short links</b>\n\n" + "\n".join(lines) +
-         f"\n\nOriginal: {esc(url[:180])}" + note, buttons)
+    text = ("✅ <b>Your short links</b>\n\n" + "\n".join(lines) +
+            f"\n\nOriginal: {esc(url[:180])}" + note)
+    if wait_id:
+        edit(chat_id, wait_id, text, buttons)
+    else:
+        send(chat_id, text, buttons)
+
+def ask_category(chat_id, user_id, url):
+    cats = list_categories()
+    if not cats:
+        do_shorten(chat_id, user_id, url); return
+    pending_page[user_id] = url
+    buttons = [[{"text": f"🛡 {page_label(c)}", "callback_data": f"cat:{c}"}] for c in cats]
+    buttons.append([{"text": "🚀 Direct", "callback_data": "cat:direct"}])
+    buttons.append([{"text": "❌ Cancel", "callback_data": "menu:home"}])
+    send(chat_id, "Choose a category:\n\n"
+                  "🛡 <b>Verification</b> — visitor pehle verify hoga, fir asli link par jayega\n"
+                  "🚀 <b>Direct</b> — seedha short link banega sab shorteners se",
+         buttons)
 
 def handle_message(msg):
     chat_id = msg["chat"]["id"]; user = msg["from"]; user_id = user["id"]
@@ -223,74 +316,99 @@ def handle_message(msg):
         for uid in ids:
             if send(uid, text): sent += 1
             time.sleep(0.05)
-        send(chat_id, f"📢 Broadcast sent to {sent}/{len(ids)} users.")
+        send(chat_id, f"📢 Broadcast sent to {sent}/{len(ids)} users.",
+             [[{"text": "🏠 Home", "callback_data": "menu:home"}]])
         return
-    if text.startswith("/start") or text.startswith("/help"):
-        extra = "\n\n👑 <b>Admin:</b> /admin — stats\n/broadcast — message all users" if user_id == OWNER_ID else ""
-        send(chat_id,
-            "🔗 <b>Link Shortener</b>\n\n"
-            "Send me any long link. I will shorten it on <b>7 free shorteners</b> at once — "
-            "is.gd, TinyURL, spoo.me, clck.ru, URLVanish, v.gd and da.gd.\n\n"
-            "You can send many links in one message too.\n\n"
-            "/history — your last links" + extra)
+    if text.startswith("/start") or text == "🏠 Home":
+        home(chat_id, user_id); return
+    if text.startswith("/help") or text == "❓ Help":
+        send(chat_id, HELP_TEXT, [[{"text": "🔗 Shorten a Link", "callback_data": "menu:shorten"}],
+                                  [{"text": "🏠 Home", "callback_data": "menu:home"}]])
         return
-    if text.startswith("/history"):
-        rows = store.user_history(user_id)
-        if not rows: send(chat_id, "No links yet. Send me a long link to start."); return
-        lines = []
-        for d in rows:
-            first = next(iter(d.get("results", {}).values()), "-")
-            lines.append(f"• <code>{esc(first)}</code>\n  {esc(d['long_url'][:80])}")
-        send(chat_id, "🕘 <b>Your last links</b>\n\n" + "\n".join(lines)); return
-    if text.startswith("/admin") or text.startswith("/stats"):
+    if text == "🔗 Shorten":
+        send(chat_id, "🔗 Paste your long link here 👇\nExample: <code>https://example.com/very/long/link</code>")
+        return
+    if text.startswith("/history") or text == "🕘 History":
+        send(chat_id, history_text(user_id),
+             [[{"text": "🔗 Shorten a Link", "callback_data": "menu:shorten"}],
+              [{"text": "🏠 Home", "callback_data": "menu:home"}]])
+        return
+    if text.startswith("/admin") or text.startswith("/stats") or text == "👑 Admin":
         if user_id != OWNER_ID: send(chat_id, "Admin only."); return
-        users, total, today = store.stats()
-        send(chat_id, f"👑 <b>Admin panel</b>\n\nUsers: <b>{users}</b>\n"
-                      f"Links shortened: <b>{total}</b>\nToday: <b>{today}</b>\n"
-                      f"Storage: {'MongoDB' if store.mongo else 'memory ⚠️'}\nVersion: {VERSION}")
+        send(chat_id, admin_text(),
+             [[{"text": "📢 Broadcast", "callback_data": "menu:broadcast"},
+               {"text": "🔄 Refresh", "callback_data": "menu:admin"}],
+              [{"text": "🏠 Home", "callback_data": "menu:home"}]])
         return
     if text.startswith("/broadcast"):
         if user_id != OWNER_ID: send(chat_id, "Admin only."); return
         pending_broadcast.add(user_id)
-        send(chat_id, "Send the broadcast message now. It will go to all users.")
+        send(chat_id, "📢 Send the broadcast message now. It will go to all users.")
         return
     urls = URL_RE.findall(text)
     if not urls:
-        send(chat_id, "Send me a link starting with http:// or https:// and I will shorten it."); return
+        send(chat_id, "🔗 Send me a link starting with http:// or https://",
+             [[{"text": "🏠 Home", "callback_data": "menu:home"}]])
+        return
     if not rate_ok(user_id):
         send(chat_id, "Too fast — wait a minute and try again."); return
-    url = urls[0].rstrip(").,]").strip()
-    cats = list_categories()
-    if not cats:
-        do_shorten(chat_id, user_id, url); return
-    pending_page[user_id] = url
-    buttons = [[{"text": f"🛡 {page_label(c)}", "callback_data": f"cat:{c}"}] for c in cats]
-    buttons.append([{"text": "🚀 Direct", "callback_data": "cat:direct"}])
-    send(chat_id, "Choose a category:\n\n"
-                  "🛡 <b>Verification</b> — visitor pehle verify hoga, fir asli link par jayega\n"
-                  "🚀 <b>Direct</b> — seedha short link banega sab shorteners se",
-         buttons)
+    ask_category(chat_id, user_id, urls[0].rstrip(").,]").strip())
 
 def handle_callback(cb):
-    data = cb.get("data", ""); chat_id = cb["message"]["chat"]["id"]; user_id = cb["from"]["id"]
+    data = cb.get("data", ""); user_id = cb["from"]["id"]
+    msg = cb.get("message") or {}
+    chat_id = msg.get("chat", {}).get("id"); message_id = msg.get("message_id")
     try: tg("answerCallbackQuery", {"callback_query_id": cb["id"]})
     except Exception: pass
-    if data.startswith("cat:"):
+    if data == "menu:home":
+        home(chat_id, user_id, message_id)
+    elif data == "menu:shorten":
+        edit(chat_id, message_id,
+             "🔗 <b>Shorten a Link</b>\n\nPaste your long link in the chat 👇\n"
+             "Example: <code>https://example.com/very/long/link</code>",
+             [[{"text": "⬅️ Back", "callback_data": "menu:home"}]])
+    elif data == "menu:history":
+        edit(chat_id, message_id, history_text(user_id),
+             [[{"text": "🔗 Shorten a Link", "callback_data": "menu:shorten"}],
+              [{"text": "⬅️ Back", "callback_data": "menu:home"}]])
+    elif data == "menu:help":
+        edit(chat_id, message_id, HELP_TEXT,
+             [[{"text": "🔗 Shorten a Link", "callback_data": "menu:shorten"}],
+              [{"text": "⬅️ Back", "callback_data": "menu:home"}]])
+    elif data == "menu:admin":
+        if user_id != OWNER_ID:
+            send(chat_id, "Admin only."); return
+        edit(chat_id, message_id, admin_text(),
+             [[{"text": "📢 Broadcast", "callback_data": "menu:broadcast"},
+               {"text": "🔄 Refresh", "callback_data": "menu:admin"}],
+              [{"text": "⬅️ Back", "callback_data": "menu:home"}]])
+    elif data == "menu:broadcast":
+        if user_id != OWNER_ID:
+            send(chat_id, "Admin only."); return
+        pending_broadcast.add(user_id)
+        edit(chat_id, message_id, "📢 Send the broadcast message now. It will go to all users.",
+             [[{"text": "❌ Cancel", "callback_data": "menu:admin"}]])
+    elif data.startswith("cat:"):
         choice = data[4:]
         url = pending_page.get(user_id)
         if not url:
-            send(chat_id, "That request expired. Send the link again."); return
+            edit(chat_id, message_id, "That request expired. Send the link again.",
+                 [[{"text": "🏠 Home", "callback_data": "menu:home"}]]); return
         if choice == "direct" or choice not in list_categories():
             pending_page.pop(user_id, None)
             do_shorten(chat_id, user_id, url); return
         pages = list_pages(choice)
         buttons = [[{"text": f"🛡 {page_label(p)}", "callback_data": f"page:{p}"}] for p in pages]
-        send(chat_id, f"<b>{esc(page_label(choice))}</b> — choose a page:", buttons)
+        buttons.append([{"text": "⬅️ Back", "callback_data": "menu:home"}])
+        edit(chat_id, message_id,
+             f"🛡 <b>{esc(page_label(choice))}</b> — choose a page:\n\n"
+             "Visitor is page par verify hoga, fir asli link par jayega.", buttons)
     elif data.startswith("page:"):
         choice = data[5:]
         url = pending_page.pop(user_id, None)
         if not url:
-            send(chat_id, "That request expired. Send the link again."); return
+            edit(chat_id, message_id, "That request expired. Send the link again.",
+                 [[{"text": "🏠 Home", "callback_data": "menu:home"}]]); return
         if choice not in list_pages():
             do_shorten(chat_id, user_id, url)
         else:
@@ -302,7 +420,8 @@ def handle_callback(cb):
         try: tg("sendPhoto", {"chat_id": chat_id, "photo": qr, "caption": link})
         except Exception: send(chat_id, "QR failed, try again in a moment.")
     elif data == "history":
-        handle_message({"chat": {"id": chat_id}, "from": cb["from"], "text": "/history"})
+        edit(chat_id, message_id, history_text(user_id),
+             [[{"text": "⬅️ Back", "callback_data": "menu:home"}]])
 
 def poll():
     offset = 0
@@ -322,6 +441,26 @@ def _dispatch(upd):
         if "message" in upd: handle_message(upd["message"])
         elif "callback_query" in upd: handle_callback(upd["callback_query"])
     except Exception as e: print("update error:", e, flush=True)
+
+def setup_bot_profile():
+    """Commands menu, menu button, description — official Bot API methods."""
+    try:
+        tg("setMyCommands", {"commands": [
+            {"command": "start", "description": "🏠 Home menu"},
+            {"command": "history", "description": "🕘 My links"},
+            {"command": "help", "description": "❓ How it works"},
+            {"command": "admin", "description": "👑 Admin panel"}]})
+        tg("setChatMenuButton", {"menu_button": {"type": "commands"}})
+        tg("setMyDescription", {"description":
+            "🔗 Send a long link, get short links from 7 free shorteners at once — "
+            "is.gd, TinyURL, spoo.me, clck.ru, URLVanish, v.gd, da.gd.\n\n"
+            "🛡 Verification pages bhi: visitor verify hoga, fir asli link par jayega.\n"
+            "QR code + history included. Free, no sign-up."})
+        tg("setMyShortDescription", {"short_description":
+            "🔗 7 free shorteners in one tap + verification pages + QR"})
+        print("bot profile set", flush=True)
+    except Exception as e:
+        print("profile setup failed:", e, flush=True)
 
 # ---------------- http server ----------------
 LANDING = """<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
@@ -412,10 +551,7 @@ if __name__ == "__main__":
     if BOT_TOKEN:
         try:
             me = tg("getMe"); print("bot:", me["result"].get("username"), flush=True)
-            tg("setMyCommands", {"commands": [
-                {"command": "start", "description": "Shorten a link"},
-                {"command": "history", "description": "Your last links"},
-                {"command": "help", "description": "How it works"}]})
+            setup_bot_profile()
         except Exception as e: print("getMe failed:", e, flush=True)
         poll()
     else:
