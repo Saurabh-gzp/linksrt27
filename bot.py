@@ -8,7 +8,7 @@ import json, os, re, threading, time, urllib.request, urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "v3.1"
+VERSION = "v3.3"
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 MONGO_URI = os.environ.get("MONGO_URI", "")
 OWNER_ID = int(os.environ.get("OWNER_ID", "8967004608") or 0)
@@ -22,12 +22,12 @@ URL_RE = re.compile(r"https?://[^\s<>\"']+", re.I)
 # ---------------- storage (MongoDB, memory fallback) ----------------
 class Store:
     def __init__(self, uri):
-        self.users = self.history = self.gates = None
-        self.mem_users, self.mem_history, self.mem_gates = {}, [], {}
+        self.users = self.history = self.gates = self.pending = None
+        self.mem_users, self.mem_history, self.mem_gates, self.mem_pending = {}, [], {}, {}
         if uri:
             from pymongo import MongoClient
             db = MongoClient(uri, serverSelectionTimeoutMS=8000)["linksrt27"]
-            self.users, self.history, self.gates = db["users"], db["history"], db["gates"]
+            self.users, self.history, self.gates, self.pending = db["users"], db["history"], db["gates"], db["pending"]
             self.users.create_index("user_id", unique=True)
             self.history.create_index("user_id")
             self.history.create_index("created")
@@ -69,6 +69,19 @@ class Store:
     def gate_click(self, code):
         if self.mongo: self.gates.update_one({"code": code}, {"$inc": {"clicks": 1}})
         elif code in self.mem_gates: self.mem_gates[code]["clicks"] += 1
+    def save_pending(self, user_id, url):
+        if self.mongo:
+            self.pending.replace_one({"user_id": user_id},
+                {"user_id": user_id, "url": url, "created": int(time.time())}, upsert=True)
+        else: self.mem_pending[user_id] = url
+    def get_pending(self, user_id):
+        if self.mongo:
+            doc = self.pending.find_one({"user_id": user_id})
+            return doc["url"] if doc else None
+        return self.mem_pending.get(user_id)
+    def clear_pending(self, user_id):
+        if self.mongo: self.pending.delete_one({"user_id": user_id})
+        else: self.mem_pending.pop(user_id, None)
     def all_user_ids(self):
         if self.mongo: return [d["user_id"] for d in self.users.find({}, {"user_id": 1})]
         return list(self.mem_users)
@@ -264,12 +277,32 @@ def admin_text():
             f"🛡 Pages: {', '.join(list_pages()) or '-'}\n"
             f"⚙️ Version: {VERSION}")
 
-def do_shorten(chat_id, user_id, url, gate_page=None):
+def do_shorten(chat_id, user_id, url, gate_page=None, edit_message_id=None):
     try: tg("sendChatAction", {"chat_id": chat_id, "action": "typing"})
     except Exception: pass
-    wait = send(chat_id, "⏳ Shortening on every free shortener…")
-    wait_id = (wait or {}).get("result", {}).get("message_id")
+    wait_id = edit_message_id
+    if not wait_id:
+        wait = send(chat_id, "⏳ <b>Processing…</b>")
+        wait_id = (wait or {}).get("result", {}).get("message_id")
+    stop_anim = threading.Event()
+    def animate():
+        frames = ["⏳ <b>Processing.</b>\n\nSab shorteners ko link bhej raha hu…",
+                  "⏳ <b>Processing..</b>\n\nShort links ban rahe hain…",
+                  "⏳ <b>Processing...</b>\n\nBas thoda sa aur…"]
+        i = 0
+        while not stop_anim.wait(1.4):
+            i += 1
+            try:
+                tg("editMessageText", {"chat_id": chat_id, "message_id": wait_id,
+                    "text": frames[i % len(frames)], "parse_mode": "HTML"})
+                tg("sendChatAction", {"chat_id": chat_id, "action": "typing"})
+            except Exception:
+                pass
+    if wait_id:
+        edit(chat_id, wait_id, "⏳ <b>Processing.</b>\n\nSab shorteners ko link bhej raha hu…")
+        threading.Thread(target=animate, daemon=True).start()
     rows = shorten_all(url)
+    stop_anim.set()
     store.save_history(user_id, url, rows)
     ok = [(n, l) for n, l in rows if l]
     lines = [f"• <b>{n}</b>: <code>{esc(l)}</code>" if l else f"• <b>{n}</b>: ❌ not responding"
@@ -293,7 +326,7 @@ def ask_category(chat_id, user_id, url):
     cats = list_categories()
     if not cats:
         do_shorten(chat_id, user_id, url); return
-    pending_page[user_id] = url
+    store.save_pending(user_id, url)
     buttons = [[{"text": f"🛡 {page_label(c)}", "callback_data": f"cat:{c}"}] for c in cats]
     buttons.append([{"text": "🚀 Direct", "callback_data": "cat:direct"}])
     buttons.append([{"text": "❌ Cancel", "callback_data": "menu:home"}])
@@ -392,13 +425,13 @@ def handle_callback(cb):
              [[{"text": "❌ Cancel", "callback_data": "menu:admin"}]])
     elif data.startswith("cat:"):
         choice = data[4:]
-        url = pending_page.get(user_id)
+        url = store.get_pending(user_id)
         if not url:
             edit(chat_id, message_id, "That request expired. Send the link again.",
                  [[{"text": "🏠 Home", "callback_data": "menu:home"}]]); return
         if choice == "direct" or choice not in list_categories():
-            pending_page.pop(user_id, None)
-            do_shorten(chat_id, user_id, url); return
+            store.clear_pending(user_id)
+            do_shorten(chat_id, user_id, url, edit_message_id=message_id); return
         pages = list_pages(choice)
         buttons = [[{"text": f"🛡 {page_label(p)}", "callback_data": f"page:{p}"}] for p in pages]
         buttons.append([{"text": "⬅️ Back", "callback_data": "menu:home"}])
@@ -407,15 +440,16 @@ def handle_callback(cb):
              "Visitor is page par verify hoga, fir asli link par jayega.", buttons)
     elif data.startswith("page:"):
         choice = data[5:]
-        url = pending_page.pop(user_id, None)
+        url = store.get_pending(user_id)
+        store.clear_pending(user_id)
         if not url:
             edit(chat_id, message_id, "That request expired. Send the link again.",
                  [[{"text": "🏠 Home", "callback_data": "menu:home"}]]); return
         if choice not in list_pages():
-            do_shorten(chat_id, user_id, url)
+            do_shorten(chat_id, user_id, url, edit_message_id=message_id)
         else:
             gate = make_gate_url(user_id, url, choice)
-            do_shorten(chat_id, user_id, gate, gate_page=choice)
+            do_shorten(chat_id, user_id, gate, gate_page=choice, edit_message_id=message_id)
     elif data.startswith("qr:"):
         link = data[3:]
         qr = "https://api.qrserver.com/v1/create-qr-code/?size=512x512&data=" + urllib.parse.quote(link, safe="")
