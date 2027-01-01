@@ -8,7 +8,7 @@ import json, os, re, threading, time, urllib.request, urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "v3.4"
+VERSION = "v3.5"
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 MONGO_URI = os.environ.get("MONGO_URI", "")
 OWNER_ID = int(os.environ.get("OWNER_ID", "8967004608") or 0)
@@ -350,7 +350,8 @@ def ask_category(chat_id, user_id, url):
     if not cats:
         do_shorten(chat_id, user_id, url); return
     store.save_pending(user_id, url)
-    buttons = [[{"text": f"🛡 {page_label(c)}", "callback_data": f"cat:{c}"}] for c in cats]
+    cat_emoji = {"verification": "🛡", "recharge": "📱"}
+    buttons = [[{"text": f"{cat_emoji.get(c, '📄')} {page_label(c)}", "callback_data": f"cat:{c}"}] for c in cats]
     buttons.append([{"text": "🚀 Direct", "callback_data": "cat:direct"}])
     buttons.append([{"text": "❌ Cancel", "callback_data": "menu:home"}])
     send(chat_id, "Choose a category:\n\n"
@@ -456,11 +457,10 @@ def handle_callback(cb):
             store.clear_pending(user_id)
             do_shorten(chat_id, user_id, url, edit_message_id=message_id); return
         pages = list_pages(choice)
-        buttons = [[{"text": f"🛡 {page_label(p)}", "callback_data": f"page:{p}"}] for p in pages]
+        buttons = [[{"text": f"📄 {page_label(p)}", "callback_data": f"page:{p}"}] for p in pages]
         buttons.append([{"text": "⬅️ Back", "callback_data": "menu:home"}])
         edit(chat_id, message_id,
-             f"🛡 <b>{esc(page_label(choice))}</b> — choose a page:\n\n"
-             "Visitor is page par verify hoga, fir asli link par jayega.", buttons)
+             f"<b>{esc(page_label(choice))}</b> — choose a page:", buttons)
     elif data.startswith("page:"):
         choice = data[5:]
         url = store.get_pending(user_id)
