@@ -8,7 +8,7 @@ import json, os, re, threading, time, urllib.request, urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "v3.0"
+VERSION = "v3.1"
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 MONGO_URI = os.environ.get("MONGO_URI", "")
 OWNER_ID = int(os.environ.get("OWNER_ID", "8967004608") or 0)
@@ -239,8 +239,10 @@ def home(chat_id, user_id, message_id=None):
         edit(chat_id, message_id, HOME_TEXT, main_menu_buttons(user_id))
     else:
         send(chat_id, HOME_TEXT, main_menu_buttons(user_id))
-        send(chat_id, "👇 Quick buttons on kar diye hain neeche.",
-             reply_keyboard=reply_keyboard(user_id))
+        # purana reply keyboard hatane ke liye
+        try: tg("sendMessage", {"chat_id": chat_id, "text": "⌨️",
+                 "reply_markup": {"remove_keyboard": True}})
+        except Exception: pass
 
 def history_text(user_id):
     rows = store.user_history(user_id)
