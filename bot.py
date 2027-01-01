@@ -8,7 +8,7 @@ import json, os, re, threading, time, urllib.request, urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "v3.3"
+VERSION = "v3.4"
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 MONGO_URI = os.environ.get("MONGO_URI", "")
 OWNER_ID = int(os.environ.get("OWNER_ID", "8967004608") or 0)
@@ -44,11 +44,32 @@ class Store:
         new = u["id"] not in self.mem_users
         self.mem_users[u["id"]] = doc
         return new
+    HISTORY_LIMIT = 5  # per user, purani history auto-delete
     def save_history(self, user_id, long_url, results):
         doc = {"user_id": user_id, "long_url": long_url,
                "results": {k: v for k, v in results if v}, "created": int(time.time())}
-        if self.mongo: self.history.insert_one(doc)
-        else: self.mem_history.append(doc)
+        if self.mongo:
+            self.history.insert_one(doc)
+            old = list(self.history.find({"user_id": user_id}, {"_id": 1})
+                       .sort("created", -1).skip(self.HISTORY_LIMIT))
+            if old:
+                self.history.delete_many({"_id": {"$in": [d["_id"] for d in old]}})
+        else:
+            self.mem_history.append(doc)
+            mine = [d for d in self.mem_history if d["user_id"] == user_id]
+            for d in mine[:-self.HISTORY_LIMIT]:
+                self.mem_history.remove(d)
+    def prune_all_history(self):
+        """Startup par har user ki history latest 5 tak saaf karo."""
+        if not self.mongo: return 0
+        removed = 0
+        for uid in self.history.distinct("user_id"):
+            old = list(self.history.find({"user_id": uid}, {"_id": 1})
+                       .sort("created", -1).skip(self.HISTORY_LIMIT))
+            if old:
+                removed += self.history.delete_many(
+                    {"_id": {"$in": [d["_id"] for d in old]}}).deleted_count
+        return removed
     def user_history(self, user_id, limit=10):
         if self.mongo:
             return list(self.history.find({"user_id": user_id}, {"_id": 0}).sort("created", -1).limit(limit))
@@ -89,6 +110,8 @@ class Store:
 try:
     store = Store(MONGO_URI)
     print(f"storage: {'mongodb' if store.mongo else 'memory'}", flush=True)
+    try: print("history pruned:", store.prune_all_history(), flush=True)
+    except Exception as e: print("prune failed:", e, flush=True)
 except Exception as e:
     print("mongo failed, memory fallback:", e, flush=True)
     store = Store("")
@@ -258,7 +281,7 @@ def home(chat_id, user_id, message_id=None):
         except Exception: pass
 
 def history_text(user_id):
-    rows = store.user_history(user_id)
+    rows = store.user_history(user_id, limit=Store.HISTORY_LIMIT)
     if not rows:
         return "🕘 <b>My History</b>\n\nNo links yet. Tap 🔗 Shorten a Link to start."
     lines = []
