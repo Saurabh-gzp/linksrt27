@@ -8,7 +8,7 @@ import json, os, re, threading, time, urllib.request, urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "v2.1"
+VERSION = "v2.2"
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 MONGO_URI = os.environ.get("MONGO_URI", "")
 OWNER_ID = int(os.environ.get("OWNER_ID", "8967004608") or 0)
@@ -165,7 +165,7 @@ def make_gate_url(user_id, long_url, page):
         if not store.get_gate(code): break
     store.save_gate({"code": code, "long_url": long_url, "page": page,
                      "owner": user_id, "clicks": 0, "created": int(time.time())})
-    return f"{BASE_URL}/g/{code}"
+    return f"{BASE_URL}/pages/{page}.html?g={code}"
 
 def rate_ok(user_id):
     if user_id == OWNER_ID: return True
@@ -319,6 +319,27 @@ class Handler(BaseHTTPRequestHandler):
                               "storage": "mongodb" if store.mongo else "memory"}))
         if path == "/":
             return self._send(200, LANDING, "text/html; charset=utf-8")
+        if path.startswith("/pages/") and path.endswith(".html"):
+            name = urllib.parse.unquote(path[7:-5]).strip("/")
+            if name not in list_pages():
+                return self._send(404, "Page not found.", "text/plain")
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            target = (qs.get("to") or [""])[0]
+            code = (qs.get("g") or [""])[0]
+            if code:
+                gate = store.get_gate(code)
+                if not gate:
+                    return self._send(404, "Link not found or expired.", "text/plain")
+                target = gate["long_url"]
+                threading.Thread(target=store.gate_click, args=(code,), daemon=True).start()
+            if not re.match(r"https?://", target or ""):
+                target = BASE_URL + "/"
+            try:
+                html = open(os.path.join(PAGES_DIR, name + ".html"), encoding="utf-8").read()
+            except Exception:
+                return self._send(500, "Page error.", "text/plain")
+            html = html.replace('"__REDIRECT_URL__"', json.dumps(target))
+            return self._send(200, html, "text/html; charset=utf-8")
         if path.startswith("/g/"):
             code = urllib.parse.unquote(path[3:]).strip("/")
             gate = store.get_gate(code)
