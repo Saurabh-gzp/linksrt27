@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>Snapchat UI Demo</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#111;color:#fff;max-width:470px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column}
+.demo{background:#ffb300;color:#000;text-align:center;padding:7px;font-weight:700;font-size:.85rem}
+.camera{flex:1;position:relative;background:linear-gradient(170deg,#1e3a8a,#7c3aed 55%,#db2777);display:grid;place-items:center;overflow:hidden}
+.top{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;padding:14px 16px}
+.avatar{width:38px;height:38px;border-radius:50%;background:#fffc00;display:grid;place-items:center;font-size:1.2rem}
+.search{background:rgba(255,255,255,.25);border-radius:20px;padding:8px 16px;font-weight:600;backdrop-filter:blur(4px)}
+.ghost{font-size:6.5rem;filter:drop-shadow(0 10px 24px rgba(0,0,0,.35));animation:float 3s ease-in-out infinite}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-14px)}}
+.tagline{text-align:center;font-weight:700;font-size:1.15rem;text-shadow:0 2px 10px rgba(0,0,0,.4)}
+.side{position:absolute;right:14px;top:90px;display:flex;flex-direction:column;gap:16px;font-size:1.35rem}
+.capture{display:flex;justify-content:center;align-items:center;gap:34px;padding:20px 0 8px;background:#111;font-size:1.6rem}
+.shutter{width:74px;height:74px;border-radius:50%;border:5px solid #fff;background:transparent;cursor:pointer}
+.shutter:active{background:#fffc00}
+nav{background:#111;display:flex;justify-content:space-around;padding:10px 0 16px;font-size:1.45rem}
+nav .on{color:#fffc00}
+.flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .12s}
+</style></head><body>
+<div class="demo">UI Demo — ye asli Snapchat nahi hai, koi login ya data nahi</div>
+<div class="camera">
+  <div class="top"><div class="avatar">👻</div><div class="search">🔍 Search</div><div style="font-size:1.4rem">➕</div></div>
+  <div><div class="ghost">👻</div><div class="tagline">UI Design Skill Demo ✨</div></div>
+  <div class="side"><span>⚡</span><span>🔄</span><span>🎵</span><span>😊</span></div>
+</div>
+<div class="capture"><span>🖼️</span><button class="shutter" id="shutter" aria-label="Capture"></button><span>😀</span></div>
+<nav><span>📍</span><span>💬</span><span class="on">📷</span><span>👥</span><span>▶️</span></nav>
+<div class="flash" id="flash"></div>
+<script>
+const flash=document.getElementById("flash");
+document.getElementById("shutter").onclick=()=>{flash.style.opacity="1";
+ setTimeout(()=>flash.style.opacity="0",140);};
+</script></body></html>
