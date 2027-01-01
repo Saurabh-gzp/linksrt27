@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>मुफ़्त रिचार्ज योजना (डेमो)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Mukta:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #14205a;
+    --muted: #55608c;
+    --marigold: #ffb300;
+    --paper: #ffffff;
+    --mist: #eef2ff;
+    --line: #cbd3ee;
+    --error: #b3261e;
+    --op: #3a478c; /* चुने गए operator का रंग */
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Mukta", "Noto Sans Devanagari", sans-serif;
+    color: var(--ink);
+    background: var(--mist);
+    line-height: 1.5;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+  .demo-strip {
+    background: var(--marigold);
+    text-align: center;
+    padding: 7px 16px;
+    font-weight: 700;
+    font-size: .92rem;
+  }
+  main {
+    flex: 1;
+    width: min(1100px, 100% - 32px);
+    margin: 0 auto;
+    padding: 40px 0;
+    display: grid;
+    grid-template-columns: 1fr minmax(0, 480px);
+    gap: 56px;
+    align-items: center;
+  }
+  h1 {
+    font-family: "Baloo 2", "Mukta", sans-serif;
+    font-weight: 800;
+    font-size: clamp(2.4rem, 5.4vw, 4rem);
+    line-height: 1.18;
+  }
+  .lead { font-size: 1.15rem; color: var(--muted); max-width: 34ch; margin-top: 10px; }
+
+  /* SIM card */
+  .sim {
+    margin-top: 34px;
+    max-width: 420px;
+    aspect-ratio: 1.55;
+    background: var(--op);
+    color: #fff;
+    border-radius: 22px;
+    clip-path: polygon(0 0, calc(100% - 64px) 0, 100% 64px, 100% 100%, 0 100%);
+    padding: 26px 28px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    transition: background-color .35s;
+  }
+  .sim-op {
+    font-family: "Baloo 2", sans-serif;
+    font-size: 1.7rem;
+    font-weight: 800;
+    line-height: 1;
+  }
+  .chip {
+    width: 62px; height: 46px;
+    border-radius: 9px;
+    background:
+      linear-gradient(#a87400, #a87400) 50% 0 / 2px 100% no-repeat,
+      linear-gradient(#a87400, #a87400) 0 33% / 100% 2px no-repeat,
+      linear-gradient(#a87400, #a87400) 0 67% / 100% 2px no-repeat,
+      var(--marigold);
+  }
+  .sim-number {
+    font-family: "Baloo 2", sans-serif;
+    font-size: clamp(1.5rem, 6vw, 2.15rem);
+    font-weight: 700;
+    letter-spacing: .06em;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .sim-meta { display: flex; justify-content: space-between; gap: 12px; font-size: 1rem; }
+  .sim-meta span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* Form */
+  form {
+    background: var(--paper);
+    border-radius: 24px;
+    padding: 32px;
+    border-top: 8px solid var(--op);
+    box-shadow: 0 24px 60px -30px rgba(20, 32, 90, .4);
+    transition: border-color .35s;
+  }
+  h2 { font-family: "Baloo 2", sans-serif; font-size: 1.6rem; margin-bottom: 18px; }
+  fieldset { border: 0; }
+  legend, label.field-label { display: block; font-weight: 700; margin-bottom: 6px; }
+  .operators { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .operators label { position: relative; cursor: pointer; }
+  .operators input { position: absolute; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
+  .tile {
+    display: grid;
+    place-items: center;
+    height: 72px;
+    border: 2px solid var(--line);
+    border-radius: 14px;
+    font-family: "Baloo 2", sans-serif;
+    font-size: 1.5rem;
+    font-weight: 800;
+    color: var(--c);
+    transition: background-color .2s, color .2s, border-color .2s;
+  }
+  .operators input:checked + .tile { background: var(--c); border-color: var(--c); color: #fff; }
+  .operators input:focus-visible + .tile { outline: 3px solid var(--marigold); outline-offset: 2px; }
+  .field { margin-top: 16px; }
+  .control {
+    display: flex;
+    align-items: center;
+    border: 2px solid var(--line);
+    border-radius: 12px;
+    background: #fff;
+    overflow: hidden;
+  }
+  .control:focus-within { border-color: var(--ink); box-shadow: 0 0 0 3px rgba(255, 179, 0, .55); }
+  .prefix { padding: 0 12px; font-weight: 700; border-right: 2px solid var(--line); }
+  input[type="text"], input[type="tel"], select {
+    width: 100%;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    font: inherit;
+    font-size: 1.05rem;
+    color: var(--ink);
+    padding: 12px 14px;
+    min-height: 52px;
+  }
+  .error { color: var(--error); font-size: .92rem; font-weight: 500; margin-top: 4px; }
+  .error:empty { display: none; }
+  .invalid .control, fieldset.invalid .tile { border-color: var(--error); }
+  .btn {
+    width: 100%;
+    margin-top: 22px;
+    border: 0;
+    border-radius: 14px;
+    background: var(--ink);
+    color: #fff;
+    font-family: "Baloo 2", sans-serif;
+    font-size: 1.25rem;
+    font-weight: 700;
+    padding: 13px;
+    cursor: pointer;
+  }
+  .btn:hover { background: #22318a; }
+  .btn:focus-visible { outline: 3px solid var(--marigold); outline-offset: 3px; }
+  .btn:disabled { opacity: .7; cursor: wait; }
+  .note { font-size: .88rem; color: var(--muted); text-align: center; margin-top: 10px; }
+  footer { text-align: center; padding: 18px 16px; font-size: .88rem; color: var(--muted); }
+
+  /* Popup */
+  dialog {
+    margin: auto;
+    border: 0;
+    border-radius: 24px;
+    width: min(420px, 100% - 32px);
+    max-height: calc(100dvh - 32px);
+    padding: 30px 26px 24px;
+    text-align: center;
+    color: var(--ink);
+  }
+  dialog::backdrop { background: rgba(20, 32, 90, .65); }
+  dialog[open] { animation: pop .3s ease-out; }
+  @keyframes pop { from { transform: scale(.92); opacity: 0; } }
+  .tick { width: 76px; height: 76px; }
+  .tick path { stroke-dasharray: 50; animation: draw .5s .25s ease-out both; }
+  @keyframes draw { from { stroke-dashoffset: 50; } }
+  dialog h3 { font-family: "Baloo 2", sans-serif; font-size: 1.5rem; line-height: 1.3; margin-top: 8px; }
+  .sms {
+    text-align: left;
+    background: var(--mist);
+    border-radius: 16px 16px 16px 4px;
+    padding: 12px 16px;
+    margin-top: 16px;
+    overflow-wrap: anywhere;
+  }
+  .sms strong { display: block; font-size: .85rem; color: var(--muted); }
+
+  @media (max-width: 880px) {
+    main { grid-template-columns: minmax(0, 1fr); max-width: 520px; gap: 28px; padding: 26px 0; }
+    .sim { margin-top: 22px; }
+    form { padding: 24px 18px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<div class="demo-strip">डेमो वेबसाइट: कोई असली रिचार्ज या SMS नहीं होगा</div>
+
+<main>
+  <section>
+    <h1>मुफ़्त रिचार्ज योजना</h1>
+    <p class="lead">Jio, Airtel और Vi ग्राहकों के लिए। अपना operator चुनें, जानकारी भरें और आवेदन करें।</p>
+
+    <div class="sim" id="sim" aria-hidden="true">
+      <div class="sim-op" id="simOp">आपका SIM</div>
+      <div class="chip"></div>
+      <div class="sim-number" id="simNumber">XXXXX XXXXX</div>
+      <div class="sim-meta">
+        <span id="simName">आपका नाम</span>
+        <span id="simState">आपका राज्य</span>
+      </div>
+    </div>
+  </section>
+
+  <form id="form" novalidate autocomplete="off">
+    <h2>आवेदन फ़ॉर्म</h2>
+
+    <fieldset id="opField" aria-describedby="opError">
+      <legend>अपना operator चुनें</legend>
+      <div class="operators">
+        <label><input type="radio" name="operator" value="Jio" data-color="#0a3a99"><span class="tile" style="--c:#0a3a99">Jio</span></label>
+        <label><input type="radio" name="operator" value="Airtel" data-color="#c90012"><span class="tile" style="--c:#c90012">Airtel</span></label>
+        <label><input type="radio" name="operator" value="Vi" data-color="#8a1269"><span class="tile" style="--c:#8a1269">Vi</span></label>
+      </div>
+      <p class="error" id="opError" role="alert"></p>
+    </fieldset>
+
+    <div class="field">
+      <label class="field-label" for="mobile">मोबाइल नंबर</label>
+      <div class="control">
+        <span class="prefix">+91</span>
+        <input type="tel" id="mobile" maxlength="10" placeholder="10 अंकों का नंबर" aria-describedby="mobileError">
+      </div>
+      <p class="error" id="mobileError" role="alert"></p>
+    </div>
+
+    <div class="field">
+      <label class="field-label" for="fullName">आपका नाम</label>
+      <div class="control">
+        <input type="text" id="fullName" maxlength="40" placeholder="पूरा नाम लिखें" aria-describedby="nameError">
+      </div>
+      <p class="error" id="nameError" role="alert"></p>
+    </div>
+
+    <div class="field">
+      <label class="field-label" for="state">राज्य / केंद्र शासित प्रदेश</label>
+      <div class="control">
+        <select id="state" aria-describedby="stateError">
+          <option value="">अपना राज्य चुनें</option>
+        </select>
+      </div>
+      <p class="error" id="stateError" role="alert"></p>
+    </div>
+
+    <button type="submit" class="btn" id="submitBtn">आवेदन जमा करें</button>
+    <p class="note">यह डेमो है। भरी गई जानकारी कहीं भेजी या सेव नहीं होती।</p>
+  </form>
+</main>
+
+<footer>यह प्रस्तुति के लिए बनाया गया नमूना है, कोई सक्रिय सरकारी योजना नहीं।</footer>
+
+<dialog id="popup" aria-labelledby="popupTitle">
+  <svg class="tick" viewBox="0 0 52 52" aria-hidden="true">
+    <circle cx="26" cy="26" r="26" fill="#14804a"/>
+    <path d="M14 27l8 8 16-17" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  </svg>
+  <h3 id="popupTitle">Your request has been successfully submitted</h3>
+  <p>आपका आवेदन सफलतापूर्वक जमा हो गया है।</p>
+  <div class="sms">
+    <strong>SMS का नमूना (असल में भेजा नहीं गया)</strong>
+    <span id="smsText"></span>
+  </div>
+  <button type="button" class="btn" id="closeBtn">ठीक है</button>
+</dialog>
+
+<script>
+  const states = [
+    // 28 राज्य
+    "आंध्र प्रदेश", "अरुणाचल प्रदेश", "असम", "बिहार", "छत्तीसगढ़", "गोवा", "गुजरात",
+    "हरियाणा", "हिमाचल प्रदेश", "झारखंड", "कर्नाटक", "केरल", "मध्य प्रदेश", "महाराष्ट्र",
+    "मणिपुर", "मेघालय", "मिज़ोरम", "नागालैंड", "ओडिशा", "पंजाब", "राजस्थान", "सिक्किम",
+    "तमिलनाडु", "तेलंगाना", "त्रिपुरा", "उत्तर प्रदेश", "उत्तराखंड", "पश्चिम बंगाल"
+  ];
+  const territories = [
+    // 8 केंद्र शासित प्रदेश
+    "अंडमान और निकोबार द्वीप समूह", "चंडीगढ़", "दादरा और नगर हवेली तथा दमन और दीव",
+    "दिल्ली", "जम्मू और कश्मीर", "लद्दाख", "लक्षद्वीप", "पुडुचेरी"
+  ];
+
+  const $ = id => document.getElementById(id);
+  const form = $("form"), mobile = $("mobile"), fullName = $("fullName"), state = $("state");
+  const popup = $("popup"), submitBtn = $("submitBtn");
+
+  [["राज्य", states], ["केंद्र शासित प्रदेश", territories]].forEach(([label, list]) => {
+    const group = document.createElement("optgroup");
+    group.label = label;
+    list.forEach(item => group.appendChild(new Option(item, item)));
+    state.appendChild(group);
+  });
+
+  const operator = () => form.querySelector('input[name="operator"]:checked');
+
+  function updateSim() {
+    const op = operator();
+    document.documentElement.style.setProperty("--op", op ? op.dataset.color : "#3a478c");
+    $("simOp").textContent = op ? op.value : "आपका SIM";
+    const digits = mobile.value.padEnd(10, "X");
+    $("simNumber").textContent = digits.slice(0, 5) + " " + digits.slice(5);
+    $("simName").textContent = fullName.value.trim() || "आपका नाम";
+    $("simState").textContent = state.value || "आपका राज्य";
+  }
+
+  function setError(input, errorId, message) {
+    const box = input.closest(".field, fieldset");
+    box.classList.toggle("invalid", !!message);
+    $(errorId).textContent = message;
+    if (input.type !== "radio") input.setAttribute("aria-invalid", !!message);
+  }
+
+  mobile.addEventListener("input", () => {
+    let value = mobile.value.replace(/\D/g, "");
+    mobile.value = value.slice(0, 10);
+  });
+
+  // +91 या 0 के साथ paste किया गया नंबर भी सही से भरे
+  mobile.addEventListener("paste", e => {
+    e.preventDefault();
+    let value = e.clipboardData.getData("text").replace(/\D/g, "");
+    if (value.length > 10) value = value.slice(-10);
+    mobile.value = value;
+    form.dispatchEvent(new Event("input"));
+  });
+
+  form.addEventListener("input", e => {
+    updateSim();
+    if (e.target === mobile) setError(mobile, "mobileError", "");
+    if (e.target === fullName) setError(fullName, "nameError", "");
+    if (e.target === state) setError(state, "stateError", "");
+    if (e.target.name === "operator") setError(e.target, "opError", "");
+  });
+
+  form.addEventListener("submit", e => {
+    e.preventDefault();
+    const name = fullName.value.trim();
+    const firstRadio = form.querySelector('input[name="operator"]');
+    const checks = [
+      [firstRadio, "opError", operator() ? "" : "कृपया अपना operator चुनें।"],
+      [mobile, "mobileError", /^[6-9]\d{9}$/.test(mobile.value) ? "" : "6, 7, 8 या 9 से शुरू होने वाला 10 अंकों का नंबर डालें।"],
+      [fullName, "nameError", /^[\p{L}\p{M} .']{2,}$/u.test(name) ? "" : "अपना नाम अक्षरों में लिखें।"],
+      [state, "stateError", state.value ? "" : "कृपया अपना राज्य चुनें।"]
+    ];
+    checks.forEach(c => setError(...c));
+    const firstBad = checks.find(c => c[2]);
+    if (firstBad) { firstBad[0].focus(); return; }
+
+    submitBtn.disabled = true;
+    submitBtn.textContent = "जमा हो रहा है…";
+
+    // सिर्फ़ दिखाने के लिए थोड़ा इंतज़ार; कोई data बाहर नहीं जाता
+    setTimeout(() => {
+      const ref = "DEMO-" + Math.floor(100000 + Math.random() * 900000);
+      $("smsText").textContent =
+        `नमस्ते ${name}, आपके ${operator().value} नंबर ******${mobile.value.slice(-4)} के लिए मुफ़्त रिचार्ज का आवेदन मिल गया है। आवेदन संख्या: ${ref}`;
+      popup.showModal();
+      submitBtn.disabled = false;
+      submitBtn.textContent = "आवेदन जमा करें";
+    }, 900);
+  });
+
+  $("closeBtn").addEventListener("click", () => popup.close());
+
+  // popup बंद होने पर फ़ॉर्म अगले डेमो के लिए साफ़
+  popup.addEventListener("close", () => {
+    form.reset();
+    updateSim();
+  });
+</script>
+</body>
+</html>
