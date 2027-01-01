@@ -8,23 +8,26 @@ import json, os, re, threading, time, urllib.request, urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "v2.0"
+VERSION = "v2.1"
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 MONGO_URI = os.environ.get("MONGO_URI", "")
 OWNER_ID = int(os.environ.get("OWNER_ID", "8967004608") or 0)
 PORT = int(os.environ.get("PORT", "10000"))
+BASE_URL = (os.environ.get("BASE_URL") or os.environ.get("RENDER_EXTERNAL_URL")
+            or f"http://localhost:{PORT}").rstrip("/")
+PAGES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pages")
 UA = {"User-Agent": "Mozilla/5.0 (compatible; linksrt27/2.0)"}
 URL_RE = re.compile(r"https?://[^\s<>\"']+", re.I)
 
 # ---------------- storage (MongoDB, memory fallback) ----------------
 class Store:
     def __init__(self, uri):
-        self.users = self.history = None
-        self.mem_users, self.mem_history = {}, []
+        self.users = self.history = self.gates = None
+        self.mem_users, self.mem_history, self.mem_gates = {}, [], {}
         if uri:
             from pymongo import MongoClient
             db = MongoClient(uri, serverSelectionTimeoutMS=8000)["linksrt27"]
-            self.users, self.history = db["users"], db["history"]
+            self.users, self.history, self.gates = db["users"], db["history"], db["gates"]
             self.users.create_index("user_id", unique=True)
             self.history.create_index("user_id")
             self.history.create_index("created")
@@ -57,6 +60,15 @@ class Store:
                     self.history.count_documents({"created": {"$gte": today}}))
         return (len(self.mem_users), len(self.mem_history),
                 sum(1 for d in self.mem_history if d["created"] >= today))
+    def save_gate(self, doc):
+        if self.mongo: self.gates.replace_one({"code": doc["code"]}, doc, upsert=True)
+        else: self.mem_gates[doc["code"]] = doc
+    def get_gate(self, code):
+        if self.mongo: return self.gates.find_one({"code": code}, {"_id": 0})
+        return self.mem_gates.get(code)
+    def gate_click(self, code):
+        if self.mongo: self.gates.update_one({"code": code}, {"$inc": {"clicks": 1}})
+        elif code in self.mem_gates: self.mem_gates[code]["clicks"] += 1
     def all_user_ids(self):
         if self.mongo: return [d["user_id"] for d in self.users.find({}, {"user_id": 1})]
         return list(self.mem_users)
@@ -134,6 +146,26 @@ def esc(s): return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">"
 
 rate = {}
 pending_broadcast = set()
+pending_page = {}  # user_id -> long_url waiting for page choice
+
+def list_pages():
+    try:
+        return sorted(f[:-5] for f in os.listdir(PAGES_DIR) if f.endswith(".html"))
+    except Exception:
+        return []
+
+def page_label(name):
+    return name.replace("-", " ").replace("_", " ").title()
+
+def make_gate_url(user_id, long_url, page):
+    import secrets, string
+    alphabet = string.ascii_letters + string.digits
+    for _ in range(50):
+        code = "".join(secrets.choice(alphabet) for _ in range(7))
+        if not store.get_gate(code): break
+    store.save_gate({"code": code, "long_url": long_url, "page": page,
+                     "owner": user_id, "clicks": 0, "created": int(time.time())})
+    return f"{BASE_URL}/g/{code}"
 
 def rate_ok(user_id):
     if user_id == OWNER_ID: return True
@@ -142,7 +174,7 @@ def rate_ok(user_id):
     hits.append(now); rate[user_id] = hits
     return len(hits) <= 20
 
-def do_shorten(chat_id, user_id, url):
+def do_shorten(chat_id, user_id, url, gate_page=None):
     send(chat_id, "⏳ Shortening on every free shortener…")
     rows = shorten_all(url)
     store.save_history(user_id, url, rows)
@@ -153,8 +185,9 @@ def do_shorten(chat_id, user_id, url):
     if ok:
         buttons = [[{"text": "📷 QR code", "callback_data": "qr:" + ok[0][1][:60]},
                     {"text": "🕘 My history", "callback_data": "history"}]]
+    note = f"\n🛡 Page: <b>{esc(page_label(gate_page))}</b> verification, then redirect" if gate_page else ""
     send(chat_id, "✅ <b>Your short links</b>\n\n" + "\n".join(lines) +
-         f"\n\nOriginal: {esc(url[:180])}", buttons)
+         f"\n\nOriginal: {esc(url[:180])}" + note, buttons)
 
 def handle_message(msg):
     chat_id = msg["chat"]["id"]; user = msg["from"]; user_id = user["id"]
@@ -208,14 +241,32 @@ def handle_message(msg):
         send(chat_id, "Send me a link starting with http:// or https:// and I will shorten it."); return
     if not rate_ok(user_id):
         send(chat_id, "Too fast — wait a minute and try again."); return
-    for url in urls[:5]:
-        do_shorten(chat_id, user_id, url.rstrip(").,]").strip())
+    url = urls[0].rstrip(").,]").strip()
+    pages = list_pages()
+    if not pages:
+        do_shorten(chat_id, user_id, url); return
+    pending_page[user_id] = url
+    buttons = [[{"text": f"🛡 {page_label(p)}", "callback_data": f"page:{p}"}] for p in pages]
+    buttons.append([{"text": "🚀 No page — direct short link", "callback_data": "page:none"}])
+    send(chat_id, "Which page should open before your link?\n\n"
+                  "Visitor pehle verification page dekhega, fir asli link par jayega.",
+         buttons)
 
 def handle_callback(cb):
     data = cb.get("data", ""); chat_id = cb["message"]["chat"]["id"]; user_id = cb["from"]["id"]
     try: tg("answerCallbackQuery", {"callback_query_id": cb["id"]})
     except Exception: pass
-    if data.startswith("qr:"):
+    if data.startswith("page:"):
+        choice = data[5:]
+        url = pending_page.pop(user_id, None)
+        if not url:
+            send(chat_id, "That request expired. Send the link again."); return
+        if choice == "none" or choice not in list_pages():
+            do_shorten(chat_id, user_id, url)
+        else:
+            gate = make_gate_url(user_id, url, choice)
+            do_shorten(chat_id, user_id, gate, gate_page=choice)
+    elif data.startswith("qr:"):
         link = data[3:]
         qr = "https://api.qrserver.com/v1/create-qr-code/?size=512x512&data=" + urllib.parse.quote(link, safe="")
         try: tg("sendPhoto", {"chat_id": chat_id, "photo": qr, "caption": link})
@@ -268,6 +319,21 @@ class Handler(BaseHTTPRequestHandler):
                               "storage": "mongodb" if store.mongo else "memory"}))
         if path == "/":
             return self._send(200, LANDING, "text/html; charset=utf-8")
+        if path.startswith("/g/"):
+            code = urllib.parse.unquote(path[3:]).strip("/")
+            gate = store.get_gate(code)
+            if not gate:
+                return self._send(404, "Link not found or expired.", "text/plain")
+            page = gate.get("page", "")
+            if page not in list_pages():
+                return self._send(404, "Page not found.", "text/plain")
+            try:
+                html = open(os.path.join(PAGES_DIR, page + ".html"), encoding="utf-8").read()
+            except Exception:
+                return self._send(500, "Page error.", "text/plain")
+            threading.Thread(target=store.gate_click, args=(code,), daemon=True).start()
+            html = html.replace('"__REDIRECT_URL__"', json.dumps(gate["long_url"]))
+            return self._send(200, html, "text/html; charset=utf-8")
         return self._send(404, json.dumps({"error": "not found"}))
     def do_POST(self):
         path = urllib.parse.urlparse(self.path).path
