@@ -8,7 +8,7 @@ import json, os, re, threading, time, urllib.request, urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "v3.6"
+VERSION = "v3.7"
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 MONGO_URI = os.environ.get("MONGO_URI", "")
 OWNER_ID = int(os.environ.get("OWNER_ID", "8967004608") or 0)
@@ -449,9 +449,14 @@ def handle_callback(cb):
         edit(chat_id, message_id, "📢 Send the broadcast message now. It will go to all users.",
              [[{"text": "❌ Cancel", "callback_data": "menu:admin"}]])
     elif data == "menu:pages":
-        cat_emoji = {"verification": "🛡", "recharge": "📱"}
-        buttons = [[{"text": f"{cat_emoji.get(c, '📄')} {page_label(c)}",
-                     "callback_data": f"pagescat:{c}"}] for c in list_categories()]
+        page_emoji = {"recharge-by-gov": "📱", "instagram-ui": "📸",
+                      "facebook-ui": "👍", "snapchat-ui": "👻"}
+        buttons = [[{"text": "🛡 Verification", "callback_data": "pagescat:verification"}]]
+        for c in list_categories():
+            if c == "verification": continue
+            for pg in list_pages(c):
+                buttons.append([{"text": f"{page_emoji.get(pg, '📄')} {page_label(pg)}",
+                                 "callback_data": f"pageshort:{pg}"}])
         buttons.append([{"text": "⬅️ Back", "callback_data": "menu:home"}])
         edit(chat_id, message_id,
              "📄 <b>Pages</b>\n\nHamare hosted pages me se choose karo — "
