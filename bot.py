@@ -1,118 +1,118 @@
 #!/usr/bin/env python3
-"""RK Link Shortener Bot — own shortener engine + free no-key fallbacks.
-Telegram polling + HTTP redirect/health server in one process. MongoDB storage.
+"""linksrt27 — Telegram link shortener bot.
+Third-party free no-key shorteners only (is.gd, TinyURL, spoo.me, clck.ru,
+URLVanish, v.gd, da.gd — all live-tested). MongoDB stores users + history.
+Admin: OWNER_ID env.
 """
-import json, os, re, secrets, string, threading, time, urllib.request, urllib.parse, urllib.error
+import json, os, re, threading, time, urllib.request, urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "v1.0"
+VERSION = "v2.0"
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 MONGO_URI = os.environ.get("MONGO_URI", "")
-OWNER_ID = int(os.environ.get("OWNER_ID", "0") or 0)
+OWNER_ID = int(os.environ.get("OWNER_ID", "8967004608") or 0)
 PORT = int(os.environ.get("PORT", "10000"))
-BASE_URL = (os.environ.get("BASE_URL") or os.environ.get("RENDER_EXTERNAL_URL") or f"http://localhost:{PORT}").rstrip("/")
-UA = {"User-Agent": "Mozilla/5.0 (compatible; RKLinkShortener/1.0)"}
+UA = {"User-Agent": "Mozilla/5.0 (compatible; linksrt27/2.0)"}
 URL_RE = re.compile(r"https?://[^\s<>\"']+", re.I)
-ALIAS_RE = re.compile(r"^[A-Za-z0-9_-]{3,32}$")
-RESERVED = {"health", "ping", "api", "s", "admin", "start", "help"}
 
-# ---------------- storage ----------------
-class MemoryStore:
-    def __init__(self): self.links = {}
-    def get(self, code): return self.links.get(code)
-    def put(self, doc): self.links[doc["code"]] = doc
-    def delete(self, code): self.links.pop(code, None)
-    def by_owner(self, owner, limit=20):
-        return sorted([d for d in self.links.values() if d.get("owner") == owner],
-                      key=lambda d: d.get("created", 0), reverse=True)[:limit]
-    def click(self, code):
-        if code in self.links: self.links[code]["clicks"] = self.links[code].get("clicks", 0) + 1
-    def count(self): return len(self.links)
-
-class MongoStore:
+# ---------------- storage (MongoDB, memory fallback) ----------------
+class Store:
     def __init__(self, uri):
-        from pymongo import MongoClient
-        self.col = MongoClient(uri, serverSelectionTimeoutMS=8000)["link_shortener"]["links"]
-        self.col.create_index("code", unique=True)
-        self.col.create_index("owner")
-    def get(self, code): return self.col.find_one({"code": code}, {"_id": 0})
-    def put(self, doc): self.col.replace_one({"code": doc["code"]}, doc, upsert=True)
-    def delete(self, code): self.col.delete_one({"code": code})
-    def by_owner(self, owner, limit=20):
-        return list(self.col.find({"owner": owner}, {"_id": 0}).sort("created", -1).limit(limit))
-    def click(self, code): self.col.update_one({"code": code}, {"$inc": {"clicks": 1}})
-    def count(self): return self.col.count_documents({})
+        self.users = self.history = None
+        self.mem_users, self.mem_history = {}, []
+        if uri:
+            from pymongo import MongoClient
+            db = MongoClient(uri, serverSelectionTimeoutMS=8000)["linksrt27"]
+            self.users, self.history = db["users"], db["history"]
+            self.users.create_index("user_id", unique=True)
+            self.history.create_index("user_id")
+            self.history.create_index("created")
+    @property
+    def mongo(self): return self.users is not None
+    def save_user(self, u):
+        doc = {"user_id": u["id"], "name": u.get("first_name", ""),
+               "username": u.get("username", ""), "last_seen": int(time.time())}
+        if self.mongo:
+            old = self.users.find_one({"user_id": u["id"]})
+            if not old: doc["joined"] = int(time.time())
+            self.users.update_one({"user_id": u["id"]}, {"$set": doc}, upsert=True)
+            return old is None
+        new = u["id"] not in self.mem_users
+        self.mem_users[u["id"]] = doc
+        return new
+    def save_history(self, user_id, long_url, results):
+        doc = {"user_id": user_id, "long_url": long_url,
+               "results": {k: v for k, v in results if v}, "created": int(time.time())}
+        if self.mongo: self.history.insert_one(doc)
+        else: self.mem_history.append(doc)
+    def user_history(self, user_id, limit=10):
+        if self.mongo:
+            return list(self.history.find({"user_id": user_id}, {"_id": 0}).sort("created", -1).limit(limit))
+        return [d for d in reversed(self.mem_history) if d["user_id"] == user_id][:limit]
+    def stats(self):
+        today = int(time.time()) - int(time.time()) % 86400
+        if self.mongo:
+            return (self.users.count_documents({}), self.history.count_documents({}),
+                    self.history.count_documents({"created": {"$gte": today}}))
+        return (len(self.mem_users), len(self.mem_history),
+                sum(1 for d in self.mem_history if d["created"] >= today))
+    def all_user_ids(self):
+        if self.mongo: return [d["user_id"] for d in self.users.find({}, {"user_id": 1})]
+        return list(self.mem_users)
 
 try:
-    store = MongoStore(MONGO_URI) if MONGO_URI else MemoryStore()
-    print(f"storage: {'mongodb' if MONGO_URI else 'memory'}", flush=True)
+    store = Store(MONGO_URI)
+    print(f"storage: {'mongodb' if store.mongo else 'memory'}", flush=True)
 except Exception as e:
     print("mongo failed, memory fallback:", e, flush=True)
-    store = MemoryStore()
-
-def new_code():
-    alphabet = string.ascii_letters + string.digits
-    for _ in range(50):
-        code = "".join(secrets.choice(alphabet) for _ in range(6))
-        if not store.get(code):
-            return code
-    return "".join(secrets.choice(alphabet) for _ in range(10))
-
-def create_link(url, owner=0, alias=None):
-    code = alias or new_code()
-    doc = {"code": code, "url": url, "owner": owner, "clicks": 0, "created": int(time.time())}
-    store.put(doc)
-    return doc
-
-def own_url(code): return f"{BASE_URL}/s/{code}"
+    store = Store("")
 
 # ---------------- free no-key shorteners (live-tested 2027-01-01) ----------------
-def _get(url, timeout=10):
+def _get(url, timeout=12):
     req = urllib.request.Request(url, headers=UA)
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read().decode("utf-8", "replace").strip()
 
-def _post_form(url, data, timeout=10):
+def _post_form(url, data, timeout=12):
     req = urllib.request.Request(url, data=urllib.parse.urlencode(data).encode(),
         headers={**UA, "Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read().decode("utf-8", "replace").strip()
 
-def _post_json(url, obj, timeout=12):
+def _post_json(url, obj, timeout=15):
     req = urllib.request.Request(url, data=json.dumps(obj).encode(),
         headers={**UA, "Content-Type": "application/json", "Accept": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read().decode("utf-8", "replace").strip()
 
+def _check(out):
+    if not out.startswith("http"): raise ValueError(out[:80])
+    return out
+
 def ext_isgd(url): return json.loads(_get(f"https://is.gd/create.php?format=json&url={urllib.parse.quote(url, safe='')}"))["shorturl"]
 def ext_vgd(url): return json.loads(_get(f"https://v.gd/create.php?format=json&url={urllib.parse.quote(url, safe='')}"))["shorturl"]
-def ext_tinyurl(url):
-    out = _get(f"https://tinyurl.com/api-create.php?url={urllib.parse.quote(url, safe='')}")
-    if not out.startswith("http"): raise ValueError(out[:80])
-    return out
-def ext_spoo(url): return json.loads(_post_json("https://spoo.me/api/v1/shorten", {"long_url": url}))["short_url"]
-def ext_clck(url):
-    out = _post_form("https://clck.ru/--", {"url": url})
-    if not out.startswith("http"): raise ValueError(out[:80])
-    return out
-def ext_urlvanish(url):
-    out = _get(f"https://urlvanish.com/api/shorten?format=simple&url={urllib.parse.quote(url, safe='')}")
-    if not out.startswith("http"): raise ValueError(out[:80])
-    return out
-def ext_cleanuri(url): return json.loads(_post_form("https://cleanuri.com/api/v1/shorten", {"url": url}, timeout=8))["result_url"]
-def ext_shrtco(url): return json.loads(_get(f"https://api.shrtco.de/v2/shorten?url={urllib.parse.quote(url, safe='')}", timeout=8))["result"]["full_short_link"]
+def ext_tinyurl(url): return _check(_get(f"https://tinyurl.com/api-create.php?url={urllib.parse.quote(url, safe='')}"))
+def ext_spoo(url):
+    try:
+        return json.loads(_post_json("https://spoo.me/api/v1/shorten", {"long_url": url}))["short_url"]
+    except Exception:
+        time.sleep(1)
+        return json.loads(_post_json("https://spoo.me/api/v1/shorten", {"long_url": url}))["short_url"]
+def ext_clck(url): return _check(_post_form("https://clck.ru/--", {"url": url}))
+def ext_urlvanish(url): return _check(_get(f"https://urlvanish.com/api/shorten?format=simple&url={urllib.parse.quote(url, safe='')}"))
+def ext_dagd(url): return _check(_get(f"https://da.gd/s?url={urllib.parse.quote(url, safe='')}"))
 
 EXTERNAL = [("is.gd", ext_isgd), ("TinyURL", ext_tinyurl), ("spoo.me", ext_spoo),
             ("clck.ru", ext_clck), ("URLVanish", ext_urlvanish), ("v.gd", ext_vgd),
-            ("CleanURI", ext_cleanuri), ("shrtco.de", ext_shrtco)]
+            ("da.gd", ext_dagd)]
 
-def shorten_all_external(url):
+def shorten_all(url):
     results = {}
-    with ThreadPoolExecutor(max_workers=8) as ex:
+    with ThreadPoolExecutor(max_workers=len(EXTERNAL)) as ex:
         futs = {ex.submit(fn, url): name for name, fn in EXTERNAL}
         for fut, name in futs.items():
-            try: results[name] = fut.result(timeout=15)
+            try: results[name] = fut.result(timeout=35)
             except Exception: results[name] = None
     return [(name, results.get(name)) for name, _ in EXTERNAL]
 
@@ -130,10 +130,10 @@ def send(chat_id, text, buttons=None):
     try: return tg("sendMessage", payload)
     except Exception as e: print("send failed:", e, flush=True)
 
-def esc(s): return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+def esc(s): return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
-pending_alias = {}   # user_id -> code
-rate = {}            # user_id -> [timestamps]
+rate = {}
+pending_broadcast = set()
 
 def rate_ok(user_id):
     if user_id == OWNER_ID: return True
@@ -142,89 +142,86 @@ def rate_ok(user_id):
     hits.append(now); rate[user_id] = hits
     return len(hits) <= 20
 
-def link_buttons(code):
-    return [[{"text": "🌐 All free shorteners", "callback_data": f"all:{code}"},
-             {"text": "📷 QR code", "callback_data": f"qr:{code}"}],
-            [{"text": "✏️ Custom alias", "callback_data": f"alias:{code}"},
-             {"text": "📊 Stats", "callback_data": f"stats:{code}"},
-             {"text": "🗑 Delete", "callback_data": f"del:{code}"}]]
+def do_shorten(chat_id, user_id, url):
+    send(chat_id, "⏳ Shortening on every free shortener…")
+    rows = shorten_all(url)
+    store.save_history(user_id, url, rows)
+    ok = [(n, l) for n, l in rows if l]
+    lines = [f"• <b>{n}</b>: <code>{esc(l)}</code>" if l else f"• <b>{n}</b>: ❌ not responding"
+             for n, l in rows]
+    buttons = None
+    if ok:
+        buttons = [[{"text": "📷 QR code", "callback_data": "qr:" + ok[0][1][:60]},
+                    {"text": "🕘 My history", "callback_data": "history"}]]
+    send(chat_id, "✅ <b>Your short links</b>\n\n" + "\n".join(lines) +
+         f"\n\nOriginal: {esc(url[:180])}", buttons)
 
 def handle_message(msg):
-    chat_id = msg["chat"]["id"]; user_id = msg["from"]["id"]
+    chat_id = msg["chat"]["id"]; user = msg["from"]; user_id = user["id"]
     text = (msg.get("text") or "").strip()
+    try:
+        if store.save_user(user) and OWNER_ID and user_id != OWNER_ID:
+            send(OWNER_ID, f"🆕 New user: {esc(user.get('first_name',''))} "
+                           f"(@{esc(user.get('username','-'))}, <code>{user_id}</code>)")
+    except Exception as e:
+        print("save_user failed:", e, flush=True)
+    if user_id == OWNER_ID and user_id in pending_broadcast and not text.startswith("/"):
+        pending_broadcast.discard(user_id)
+        ids = [i for i in store.all_user_ids() if i != OWNER_ID]
+        sent = 0
+        for uid in ids:
+            if send(uid, text): sent += 1
+            time.sleep(0.05)
+        send(chat_id, f"📢 Broadcast sent to {sent}/{len(ids)} users.")
+        return
     if text.startswith("/start") or text.startswith("/help"):
+        extra = "\n\n👑 <b>Admin:</b> /admin — stats\n/broadcast — message all users" if user_id == OWNER_ID else ""
         send(chat_id,
             "🔗 <b>Link Shortener</b>\n\n"
-            "Send me any long link and I will shorten it instantly.\n"
+            "Send me any long link. I will shorten it on <b>7 free shorteners</b> at once — "
+            "is.gd, TinyURL, spoo.me, clck.ru, URLVanish, v.gd and da.gd.\n\n"
             "You can send many links in one message too.\n\n"
-            "• <b>Custom alias</b> — your own ending, like <code>/s/my-link</code>\n"
-            "• <b>All free shorteners</b> — is.gd, TinyURL, spoo.me and more, in one tap\n"
-            "• <b>QR code</b> and <b>click stats</b> for every link\n\n"
-            "/mylinks — your links\n/stats — your total clicks")
+            "/history — your last links" + extra)
         return
-    if text.startswith("/mylinks"):
-        links = store.by_owner(user_id)
-        if not links: send(chat_id, "No links yet. Send me a long link to start."); return
-        lines = [f"• <code>{esc(own_url(d['code']))}</code> — {d.get('clicks',0)} clicks" for d in links]
-        send(chat_id, "🔗 <b>Your links</b>\n\n" + "\n".join(lines)); return
-    if text.startswith("/stats"):
-        links = store.by_owner(user_id, limit=500)
-        send(chat_id, f"📊 You have <b>{len(links)}</b> links with <b>{sum(d.get('clicks',0) for d in links)}</b> total clicks."); return
-    if user_id in pending_alias and not text.startswith("/"):
-        code = pending_alias.pop(user_id)
-        alias = text.strip().lstrip("/")
-        doc = store.get(code)
-        if not doc or doc.get("owner") != user_id:
-            send(chat_id, "That link is gone. Send the long link again."); return
-        if not ALIAS_RE.match(alias) or alias.lower() in RESERVED:
-            send(chat_id, "Alias must be 3–32 letters, numbers, - or _. Try again from the button."); return
-        if store.get(alias):
-            send(chat_id, f"<code>{esc(alias)}</code> is already taken. Pick another one."); 
-            pending_alias[user_id] = code; return
-        store.delete(code); doc["code"] = alias; store.put(doc)
-        send(chat_id, f"✅ Done!\n\n<code>{esc(own_url(alias))}</code>", link_buttons(alias)); return
+    if text.startswith("/history"):
+        rows = store.user_history(user_id)
+        if not rows: send(chat_id, "No links yet. Send me a long link to start."); return
+        lines = []
+        for d in rows:
+            first = next(iter(d.get("results", {}).values()), "-")
+            lines.append(f"• <code>{esc(first)}</code>\n  {esc(d['long_url'][:80])}")
+        send(chat_id, "🕘 <b>Your last links</b>\n\n" + "\n".join(lines)); return
+    if text.startswith("/admin") or text.startswith("/stats"):
+        if user_id != OWNER_ID: send(chat_id, "Admin only."); return
+        users, total, today = store.stats()
+        send(chat_id, f"👑 <b>Admin panel</b>\n\nUsers: <b>{users}</b>\n"
+                      f"Links shortened: <b>{total}</b>\nToday: <b>{today}</b>\n"
+                      f"Storage: {'MongoDB' if store.mongo else 'memory ⚠️'}\nVersion: {VERSION}")
+        return
+    if text.startswith("/broadcast"):
+        if user_id != OWNER_ID: send(chat_id, "Admin only."); return
+        pending_broadcast.add(user_id)
+        send(chat_id, "Send the broadcast message now. It will go to all users.")
+        return
     urls = URL_RE.findall(text)
     if not urls:
         send(chat_id, "Send me a link starting with http:// or https:// and I will shorten it."); return
     if not rate_ok(user_id):
         send(chat_id, "Too fast — wait a minute and try again."); return
-    for url in urls[:10]:
-        url = url.rstrip(").,]")
-        if BASE_URL in url:
-            send(chat_id, "That is already one of my short links."); continue
-        doc = create_link(url, owner=user_id)
-        send(chat_id, f"✅ <b>Short link ready</b>\n\n<code>{esc(own_url(doc['code']))}</code>\n\nOriginal: {esc(url[:180])}",
-             link_buttons(doc["code"]))
+    for url in urls[:5]:
+        do_shorten(chat_id, user_id, url.rstrip(").,]").strip())
 
 def handle_callback(cb):
-    data = cb.get("data", ""); user_id = cb["from"]["id"]; chat_id = cb["message"]["chat"]["id"]
-    action, _, code = data.partition(":")
-    doc = store.get(code)
+    data = cb.get("data", ""); chat_id = cb["message"]["chat"]["id"]; user_id = cb["from"]["id"]
     try: tg("answerCallbackQuery", {"callback_query_id": cb["id"]})
     except Exception: pass
-    if not doc:
-        send(chat_id, "That link no longer exists."); return
-    if action == "all":
-        send(chat_id, "⏳ Making your link on every free shortener…")
-        rows = shorten_all_external(doc["url"])
-        lines = [f"• <b>{name}</b>: <code>{esc(link)}</code>" if link else f"• <b>{name}</b>: ❌ not responding right now"
-                 for name, link in rows]
-        send(chat_id, "🌐 <b>Your link everywhere</b>\n\n" + "\n".join(lines) +
-             f"\n\n• <b>Mine</b>: <code>{esc(own_url(code))}</code>")
-    elif action == "qr":
-        qr = "https://api.qrserver.com/v1/create-qr-code/?size=512x512&data=" + urllib.parse.quote(own_url(code), safe="")
-        try: tg("sendPhoto", {"chat_id": chat_id, "photo": qr, "caption": own_url(code)})
+    if data.startswith("qr:"):
+        link = data[3:]
+        qr = "https://api.qrserver.com/v1/create-qr-code/?size=512x512&data=" + urllib.parse.quote(link, safe="")
+        try: tg("sendPhoto", {"chat_id": chat_id, "photo": qr, "caption": link})
         except Exception: send(chat_id, "QR failed, try again in a moment.")
-    elif action == "alias":
-        if doc.get("owner") != user_id: send(chat_id, "Only the link owner can rename it."); return
-        pending_alias[user_id] = code
-        send(chat_id, "Send the alias you want, like <code>my-link</code> (3–32 letters, numbers, - or _).")
-    elif action == "stats":
-        send(chat_id, f"📊 <code>{esc(own_url(code))}</code>\nClicks: <b>{doc.get('clicks',0)}</b>\nOriginal: {esc(doc['url'][:200])}")
-    elif action == "del":
-        if doc.get("owner") != user_id and user_id != OWNER_ID:
-            send(chat_id, "Only the link owner can delete it."); return
-        store.delete(code); send(chat_id, "🗑 Deleted. That short link will no longer work.")
+    elif data == "history":
+        handle_message({"chat": {"id": chat_id}, "from": cb["from"], "text": "/history"})
 
 def poll():
     offset = 0
@@ -235,42 +232,42 @@ def poll():
                        "allowed_updates": ["message", "callback_query"]}, timeout=40)
             for upd in resp.get("result", []):
                 offset = upd["update_id"] + 1
-                try:
-                    if "message" in upd: handle_message(upd["message"])
-                    elif "callback_query" in upd: handle_callback(upd["callback_query"])
-                except Exception as e: print("update error:", e, flush=True)
+                threading.Thread(target=_dispatch, args=(upd,), daemon=True).start()
         except Exception as e:
             print("poll error:", e, flush=True); time.sleep(3)
 
+def _dispatch(upd):
+    try:
+        if "message" in upd: handle_message(upd["message"])
+        elif "callback_query" in upd: handle_callback(upd["callback_query"])
+    except Exception as e: print("update error:", e, flush=True)
+
 # ---------------- http server ----------------
 LANDING = """<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
-<title>RK Link Shortener</title><style>body{margin:0;font-family:system-ui;background:#0b1020;color:#e8ecf8;display:grid;place-items:center;min-height:100vh}
+<title>linksrt27 — Link Shortener Bot</title><style>body{margin:0;font-family:system-ui;background:#0b1020;color:#e8ecf8;display:grid;place-items:center;min-height:100vh}
 .card{max-width:520px;padding:40px 28px;text-align:center}h1{font-size:34px;margin:0 0 10px}p{color:#9aa7c7;line-height:1.6}
 a.btn{display:inline-block;margin-top:18px;background:#4f7cff;color:#fff;padding:13px 26px;border-radius:12px;text-decoration:none;font-weight:600}</style></head>
-<body><div class=card><h1>🔗 RK Link Shortener</h1><p>Shorten any long link in seconds — custom alias, QR code and click stats, free and unlimited.</p>
-<a class=btn href="https://t.me/">Open the Telegram bot</a></div></body></html>"""
+<body><div class=card><h1>🔗 linksrt27</h1><p>Send a long link, get it shortened on 7 free shorteners at once — free, no sign-up.</p>
+<a class=btn href="https://t.me/cameralocation2027bot">Open the Telegram bot</a></div></body></html>"""
 
 api_rate = {}
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
-    def _send(self, code, body, ctype="application/json", extra=None):
+    def _send(self, code, body, ctype="application/json"):
         data = body.encode() if isinstance(body, str) else body
         self.send_response(code); self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(data)))
-        for k, v in (extra or {}).items(): self.send_header(k, v)
-        self.end_headers(); self.wfile.write(data)
+        self.send_header("Content-Length", str(len(data))); self.end_headers()
+        self.wfile.write(data)
     def do_GET(self):
         path = urllib.parse.urlparse(self.path).path
         if path in ("/health", "/ping"):
-            return self._send(200, json.dumps({"ok": True, "version": VERSION, "links": store.count()}))
+            try: users, total, today = store.stats()
+            except Exception: users = total = today = -1
+            return self._send(200, json.dumps({"ok": True, "version": VERSION,
+                              "users": users, "links": total, "today": today,
+                              "storage": "mongodb" if store.mongo else "memory"}))
         if path == "/":
             return self._send(200, LANDING, "text/html; charset=utf-8")
-        if path.startswith("/s/"):
-            code = urllib.parse.unquote(path[3:]).strip("/")
-            doc = store.get(code)
-            if not doc: return self._send(404, "Link not found or deleted.", "text/plain")
-            threading.Thread(target=store.click, args=(code,), daemon=True).start()
-            return self._send(302, "", "text/plain", {"Location": doc["url"]})
         return self._send(404, json.dumps({"error": "not found"}))
     def do_POST(self):
         path = urllib.parse.urlparse(self.path).path
@@ -278,34 +275,29 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(404, json.dumps({"error": "not found"}))
         ip = self.client_address[0]; now = time.time()
         hits = [t for t in api_rate.get(ip, []) if now - t < 3600]; hits.append(now); api_rate[ip] = hits
-        if len(hits) > 200: return self._send(429, json.dumps({"error": "rate limit"}))
+        if len(hits) > 100: return self._send(429, json.dumps({"error": "rate limit"}))
         length = int(self.headers.get("Content-Length", 0))
         raw = self.rfile.read(length).decode("utf-8", "replace")
-        url = alias = None
-        try:
-            obj = json.loads(raw); url = obj.get("url"); alias = obj.get("alias")
+        url = None
+        try: url = json.loads(raw).get("url")
         except Exception:
-            form = urllib.parse.parse_qs(raw); url = (form.get("url") or [None])[0]; alias = (form.get("alias") or [None])[0]
+            url = (urllib.parse.parse_qs(raw).get("url") or [None])[0]
         if not url or not re.match(r"https?://", url):
             return self._send(400, json.dumps({"error": "send a valid http(s) url"}))
-        if alias:
-            if not ALIAS_RE.match(alias) or alias.lower() in RESERVED:
-                return self._send(400, json.dumps({"error": "bad alias"}))
-            if store.get(alias): return self._send(409, json.dumps({"error": "alias taken"}))
-        doc = create_link(url, owner=0, alias=alias)
-        return self._send(201, json.dumps({"short_url": own_url(doc["code"]), "code": doc["code"], "long_url": url}))
+        rows = shorten_all(url)
+        return self._send(200, json.dumps({"long_url": url,
+                          "short_links": {n: l for n, l in rows if l}}))
 
 if __name__ == "__main__":
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    print(f"http on {PORT}, base {BASE_URL}, {VERSION}", flush=True)
+    print(f"http on {PORT}, {VERSION}", flush=True)
     if BOT_TOKEN:
         try:
             me = tg("getMe"); print("bot:", me["result"].get("username"), flush=True)
             tg("setMyCommands", {"commands": [
                 {"command": "start", "description": "Shorten a link"},
-                {"command": "mylinks", "description": "Your links"},
-                {"command": "stats", "description": "Your click stats"},
+                {"command": "history", "description": "Your last links"},
                 {"command": "help", "description": "How it works"}]})
         except Exception as e: print("getMe failed:", e, flush=True)
         poll()
