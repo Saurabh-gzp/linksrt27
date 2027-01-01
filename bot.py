@@ -8,7 +8,7 @@ import json, os, re, threading, time, urllib.request, urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "v3.5"
+VERSION = "v3.6"
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 MONGO_URI = os.environ.get("MONGO_URI", "")
 OWNER_ID = int(os.environ.get("OWNER_ID", "8967004608") or 0)
@@ -241,6 +241,7 @@ def rate_ok(user_id):
 # ----- menus -----
 def main_menu_buttons(user_id):
     rows = [[{"text": "🔗 Shorten a Link", "callback_data": "menu:shorten"}],
+            [{"text": "📄 Pages", "callback_data": "menu:pages"}],
             [{"text": "🕘 My History", "callback_data": "menu:history"},
              {"text": "❓ Help", "callback_data": "menu:help"}],
             [{"text": "🌐 Website", "url": BASE_URL}]]
@@ -337,7 +338,7 @@ def do_shorten(chat_id, user_id, url, gate_page=None, edit_message_id=None):
     buttons.append([{"text": "🔗 Shorten another", "callback_data": "menu:shorten"},
                     {"text": "🕘 History", "callback_data": "menu:history"}])
     buttons.append([{"text": "🏠 Home", "callback_data": "menu:home"}])
-    note = f"\n🛡 Page: <b>{esc(page_label(gate_page))}</b> verification, then redirect" if gate_page else ""
+    note = f"\n🛡 Page: <b>{esc(page_label(gate_page))}</b>" if gate_page else ""
     text = ("✅ <b>Your short links</b>\n\n" + "\n".join(lines) +
             f"\n\nOriginal: {esc(url[:180])}" + note)
     if wait_id:
@@ -346,7 +347,7 @@ def do_shorten(chat_id, user_id, url, gate_page=None, edit_message_id=None):
         send(chat_id, text, buttons)
 
 def ask_category(chat_id, user_id, url):
-    cats = list_categories()
+    cats = [c for c in list_categories() if c == "verification"]
     if not cats:
         do_shorten(chat_id, user_id, url); return
     store.save_pending(user_id, url)
@@ -447,6 +448,30 @@ def handle_callback(cb):
         pending_broadcast.add(user_id)
         edit(chat_id, message_id, "📢 Send the broadcast message now. It will go to all users.",
              [[{"text": "❌ Cancel", "callback_data": "menu:admin"}]])
+    elif data == "menu:pages":
+        cat_emoji = {"verification": "🛡", "recharge": "📱"}
+        buttons = [[{"text": f"{cat_emoji.get(c, '📄')} {page_label(c)}",
+                     "callback_data": f"pagescat:{c}"}] for c in list_categories()]
+        buttons.append([{"text": "⬅️ Back", "callback_data": "menu:home"}])
+        edit(chat_id, message_id,
+             "📄 <b>Pages</b>\n\nHamare hosted pages me se choose karo — "
+             "bot us page ka link short karke de dega, tum use kar sakte ho.", buttons)
+    elif data.startswith("pagescat:"):
+        choice = data[9:]
+        pages = list_pages(choice)
+        buttons = [[{"text": f"📄 {page_label(pg)}", "callback_data": f"pageshort:{pg}"}]
+                   for pg in pages]
+        buttons.append([{"text": "⬅️ Back", "callback_data": "menu:pages"}])
+        edit(chat_id, message_id, f"<b>{esc(page_label(choice))}</b> — page choose karo:", buttons)
+    elif data.startswith("pageshort:"):
+        choice = data[10:]
+        if choice not in list_pages():
+            edit(chat_id, message_id, "Page nahi mila.",
+                 [[{"text": "📄 Pages", "callback_data": "menu:pages"}]]); return
+        if not rate_ok(user_id):
+            send(chat_id, "Too fast — wait a minute and try again."); return
+        page_url = f"{BASE_URL}/pages/{choice}.html"
+        do_shorten(chat_id, user_id, page_url, gate_page=choice, edit_message_id=message_id)
     elif data.startswith("cat:"):
         choice = data[4:]
         url = store.get_pending(user_id)
