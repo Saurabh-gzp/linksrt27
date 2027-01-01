@@ -1,13 +1,16 @@
-# RK Link Shortener Bot
+# linksrt27 — Telegram Link Shortener Bot
 
-Telegram link-shortener bot with its own unlimited shortener engine
-(`/s/<code>` on this service, stored in MongoDB) plus one-tap generation
-on free no-key shorteners: is.gd, v.gd, TinyURL, spoo.me, clck.ru,
-URLVanish, CleanURI, shrtco.de.
+Send a long link to the bot, get it shortened on 7 free no-key shorteners at
+once: is.gd, TinyURL, spoo.me, clck.ru, URLVanish, v.gd, da.gd.
 
-Features: custom alias, QR code, click stats, My Links, delete,
-multiple links per message, public `POST /api/shorten`, `/health` for
-UptimeRobot keep-alive.
+- QR code + history for every user
+- MongoDB storage (users + history), memory fallback
+- Admin panel (`/admin`, `/broadcast`) for `OWNER_ID`
+- `GET /health` for uptime monitors, `POST /api/shorten` JSON API
 
-Env: `BOT_TOKEN`, `MONGO_URI`, `OWNER_ID`, `PORT`, optional `BASE_URL`.
-Run: `pip install -r requirements.txt && python bot.py`
+## Run
+
+```bash
+pip install -r requirements.txt
+BOT_TOKEN=... MONGO_URI=... OWNER_ID=8967004608 python bot.py
+```
