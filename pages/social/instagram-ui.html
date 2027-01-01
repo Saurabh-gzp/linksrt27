@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>Instagram UI Demo</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#fff;color:#000;max-width:470px;margin:0 auto;border-left:1px solid #dbdbdb;border-right:1px solid #dbdbdb;min-height:100vh}
+.demo{background:#ffb300;text-align:center;padding:7px;font-weight:700;font-size:.85rem}
+header{display:flex;justify-content:space-between;align-items:center;padding:10px 16px}
+.logo{font-family:"Brush Script MT",cursive;font-size:1.9rem}
+.icons{display:flex;gap:20px;font-size:1.35rem}
+.stories{display:flex;gap:14px;padding:8px 16px;overflow-x:auto;scrollbar-width:none}
+.story{text-align:center;font-size:.72rem;flex-shrink:0}
+.ring{width:66px;height:66px;border-radius:50%;padding:3px;background:linear-gradient(45deg,#feda75,#fa7e1e,#d62976,#962fbf,#4f5bd5)}
+.ring div{width:100%;height:100%;border-radius:50%;border:3px solid #fff;display:grid;place-items:center;font-size:1.5rem;color:#fff}
+.post{border-top:1px solid #efefef;margin-top:6px}
+.phead{display:flex;align-items:center;gap:10px;padding:10px 14px;font-weight:600;font-size:.92rem}
+.avatar{width:34px;height:34px;border-radius:50%;background:linear-gradient(45deg,#fa7e1e,#d62976);display:grid;place-items:center;color:#fff;font-weight:700}
+.phead span{margin-left:auto;font-size:1.2rem}
+.photo{aspect-ratio:1;background:linear-gradient(160deg,#0f2027,#203a43,#2c5364);display:grid;place-items:center;color:#fff;text-align:center;padding:24px}
+.photo h2{font-size:1.7rem;line-height:1.3}.photo p{opacity:.8;margin-top:8px}
+.actions{display:flex;gap:16px;padding:10px 14px 4px;font-size:1.45rem}
+.actions span:last-child{margin-left:auto}
+.likes,.caption,.comments{padding:2px 14px;font-size:.92rem}
+.likes{font-weight:600}.comments{color:#737373;padding-bottom:14px}
+nav{position:sticky;bottom:0;background:#fff;border-top:1px solid #dbdbdb;display:flex;justify-content:space-around;padding:10px 0;font-size:1.5rem}
+.heart{cursor:pointer}.heart.liked{color:#ff3040}
+</style></head><body>
+<div class="demo">UI Demo — ye asli Instagram nahi hai, koi login ya data nahi</div>
+<header><div class="logo">Instagram</div><div class="icons"><span>♡</span><span>➤</span></div></header>
+<div class="stories" id="stories"></div>
+<div class="post">
+  <div class="phead"><div class="avatar">R</div> rk.creates <span>•••</span></div>
+  <div class="photo"><div><h2>UI Design<br>Skill Demo ✨</h2><p>Real jaisa interface, sirf HTML + CSS se</p></div></div>
+  <div class="actions"><span class="heart" id="heart">♡</span><span>💬</span><span>➤</span><span>🔖</span></div>
+  <div class="likes" id="likes">1,248 likes</div>
+  <div class="caption"><b>rk.creates</b> Apna UI design demo 🚀 #uidesign #demo</div>
+  <div class="comments">View all 86 comments</div>
+</div>
+<nav><span>⌂</span><span>🔍</span><span>⊞</span><span>🎬</span><span>◉</span></nav>
+<script>
+const names=["your story","rahul","priya","aman","sneha","vikas","neha"];
+const colors=["#f59e0b","#ec4899","#8b5cf6","#06b6d4","#22c55e","#f43f5e","#3b82f6"];
+document.getElementById("stories").innerHTML=names.map((n,i)=>
+ `<div class="story"><div class="ring"><div style="background:${colors[i]}">${n[0].toUpperCase()}</div></div>${n}</div>`).join("");
+let liked=false,count=1248;
+const heart=document.getElementById("heart");
+heart.onclick=()=>{liked=!liked;count+=liked?1:-1;heart.textContent=liked?"♥":"♡";
+ heart.classList.toggle("liked",liked);
+ document.getElementById("likes").textContent=count.toLocaleString("en-IN")+" likes";};
+</script></body></html>
