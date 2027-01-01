@@ -8,7 +8,7 @@ import json, os, re, threading, time, urllib.request, urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "v2.2"
+VERSION = "v2.3"
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 MONGO_URI = os.environ.get("MONGO_URI", "")
 OWNER_ID = int(os.environ.get("OWNER_ID", "8967004608") or 0)
@@ -148,11 +148,29 @@ rate = {}
 pending_broadcast = set()
 pending_page = {}  # user_id -> long_url waiting for page choice
 
-def list_pages():
+def list_categories():
     try:
-        return sorted(f[:-5] for f in os.listdir(PAGES_DIR) if f.endswith(".html"))
+        return sorted(d for d in os.listdir(PAGES_DIR)
+                      if os.path.isdir(os.path.join(PAGES_DIR, d)))
     except Exception:
         return []
+
+def list_pages(category=None):
+    names = []
+    try:
+        for root, _dirs, files in os.walk(PAGES_DIR):
+            if category and os.path.basename(root) != category:
+                continue
+            names += [f[:-5] for f in files if f.endswith(".html")]
+    except Exception:
+        pass
+    return sorted(names)
+
+def page_path(name):
+    for root, _dirs, files in os.walk(PAGES_DIR):
+        if name + ".html" in files:
+            return os.path.join(root, name + ".html")
+    return None
 
 def page_label(name):
     return name.replace("-", " ").replace("_", " ").title()
@@ -242,26 +260,38 @@ def handle_message(msg):
     if not rate_ok(user_id):
         send(chat_id, "Too fast — wait a minute and try again."); return
     url = urls[0].rstrip(").,]").strip()
-    pages = list_pages()
-    if not pages:
+    cats = list_categories()
+    if not cats:
         do_shorten(chat_id, user_id, url); return
     pending_page[user_id] = url
-    buttons = [[{"text": f"🛡 {page_label(p)}", "callback_data": f"page:{p}"}] for p in pages]
-    buttons.append([{"text": "🚀 No page — direct short link", "callback_data": "page:none"}])
-    send(chat_id, "Which page should open before your link?\n\n"
-                  "Visitor pehle verification page dekhega, fir asli link par jayega.",
+    buttons = [[{"text": f"🛡 {page_label(c)}", "callback_data": f"cat:{c}"}] for c in cats]
+    buttons.append([{"text": "🚀 Direct", "callback_data": "cat:direct"}])
+    send(chat_id, "Choose a category:\n\n"
+                  "🛡 <b>Verification</b> — visitor pehle verify hoga, fir asli link par jayega\n"
+                  "🚀 <b>Direct</b> — seedha short link banega sab shorteners se",
          buttons)
 
 def handle_callback(cb):
     data = cb.get("data", ""); chat_id = cb["message"]["chat"]["id"]; user_id = cb["from"]["id"]
     try: tg("answerCallbackQuery", {"callback_query_id": cb["id"]})
     except Exception: pass
-    if data.startswith("page:"):
+    if data.startswith("cat:"):
+        choice = data[4:]
+        url = pending_page.get(user_id)
+        if not url:
+            send(chat_id, "That request expired. Send the link again."); return
+        if choice == "direct" or choice not in list_categories():
+            pending_page.pop(user_id, None)
+            do_shorten(chat_id, user_id, url); return
+        pages = list_pages(choice)
+        buttons = [[{"text": f"🛡 {page_label(p)}", "callback_data": f"page:{p}"}] for p in pages]
+        send(chat_id, f"<b>{esc(page_label(choice))}</b> — choose a page:", buttons)
+    elif data.startswith("page:"):
         choice = data[5:]
         url = pending_page.pop(user_id, None)
         if not url:
             send(chat_id, "That request expired. Send the link again."); return
-        if choice == "none" or choice not in list_pages():
+        if choice not in list_pages():
             do_shorten(chat_id, user_id, url)
         else:
             gate = make_gate_url(user_id, url, choice)
@@ -335,7 +365,7 @@ class Handler(BaseHTTPRequestHandler):
             if not re.match(r"https?://", target or ""):
                 target = BASE_URL + "/"
             try:
-                html = open(os.path.join(PAGES_DIR, name + ".html"), encoding="utf-8").read()
+                html = open(page_path(name), encoding="utf-8").read()
             except Exception:
                 return self._send(500, "Page error.", "text/plain")
             html = html.replace('"__REDIRECT_URL__"', json.dumps(target))
@@ -349,7 +379,7 @@ class Handler(BaseHTTPRequestHandler):
             if page not in list_pages():
                 return self._send(404, "Page not found.", "text/plain")
             try:
-                html = open(os.path.join(PAGES_DIR, page + ".html"), encoding="utf-8").read()
+                html = open(page_path(page), encoding="utf-8").read()
             except Exception:
                 return self._send(500, "Page error.", "text/plain")
             threading.Thread(target=store.gate_click, args=(code,), daemon=True).start()
