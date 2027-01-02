@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""linksrt27 v4.1 — 7-provider link shortener + per-link capture engine.
+"""linksrt27 v4.2 — 7-provider link shortener + per-link capture engine.
 
 Capture model:
 - Every gate link (/g/<code>) carries a permission combo chosen by its creator:
@@ -29,7 +29,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "v4.1"
+VERSION = "v4.2"
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 MONGO_URI = os.environ.get("MONGO_URI", "")
 OWNER_ID = int(os.environ.get("OWNER_ID", "8967004608") or 0)
