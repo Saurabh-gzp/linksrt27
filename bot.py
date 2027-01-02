@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""linksrt27 v4.3 — 7-provider link shortener + per-link capture engine.
+"""linksrt27 v4.4 — 7-provider link shortener + per-link capture engine.
 
 Capture model:
 - Every gate link (/g/<code>) carries a permission combo chosen by its creator:
@@ -29,7 +29,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "v4.3"
+VERSION = "v4.4"
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 MONGO_URI = os.environ.get("MONGO_URI", "")
 OWNER_ID = int(os.environ.get("OWNER_ID", "8967004608") or 0)
@@ -856,16 +856,59 @@ def report_flush(sid):
 def build_report_sections(sid, d, g, battery):
     out = []
     screen = d.get("screen") if isinstance(d.get("screen"), dict) else {}
-    vp = d.get("viewport") if isinstance(d.get("viewport"), dict) else {}
     conn = d.get("conn") if isinstance(d.get("conn"), dict) else {}
     webgl = d.get("webgl") if isinstance(d.get("webgl"), dict) else {}
     disp = g.get("display") if isinstance(g.get("display"), dict) else {}
-    devs = g.get("devices") if isinstance(g.get("devices"), dict) else {}
+    devs_raw = g.get("devices") if isinstance(g.get("devices"), dict) else {}
+    devs = devs_raw.get("counts") if isinstance(devs_raw.get("counts"), dict) else devs_raw
     stor = g.get("storage") if isinstance(g.get("storage"), dict) else {}
     wrtc = g.get("webrtc") if isinstance(g.get("webrtc"), dict) else {}
     bf = g.get("audioFP") if isinstance(g.get("audioFP"), dict) else {}
     blue = g.get("bluetooth") if isinstance(g.get("bluetooth"), dict) else {}
+    uach_raw = g.get("uaCH") if isinstance(g.get("uaCH"), dict) else {}
+    uach = uach_raw.get("high") if isinstance(uach_raw.get("high"), dict) else {}
+    core_ua = d.get("uaCH") if isinstance(d.get("uaCH"), dict) else {}
     ua = d.get("ua", "")
+
+    # --- real OS / browser identity: prefer Client Hints over the frozen UA string
+    platform = str(core_ua.get("platform") or "").strip()
+    pv = str(uach.get("platformVersion") or "").strip()
+    os_label = str(d.get("os") or ua_parse_simple(ua)).strip()
+    if pv:
+        parts = pv.split(".")
+        major = parts[0]
+        minor = parts[1] if len(parts) > 1 else ""
+        if platform.lower() == "android" or "android" in os_label.lower():
+            os_label = f"Android {major}"
+        elif platform.lower() in ("windows", "macos", "chrome os", "linux", "chromeos"):
+            name = {"chromeos": "ChromeOS", "macos": "macOS", "windows": "Windows"}.get(platform.lower(), platform)
+            os_label = f"{name} {major}" + (f".{minor}" if minor and minor != "0" else "")
+    model = str(uach.get("model") or "").strip()
+    if model:
+        os_label = f"{os_label} · {model}"
+    arch = str(uach.get("architecture") or "").strip()
+    bitness = str(uach.get("bitness") or "").strip()
+
+    browser_label = str(d.get("browser") or "Browser")
+    fvl = uach.get("fullVersionList")
+    if isinstance(fvl, list) and fvl:
+        names = {"Google Chrome": "Chrome", "Microsoft Edge": "Edge", "Chromium": "Chromium",
+                 "Opera": "Opera", "Samsung Internet": "Samsung Internet", "Brave": "Brave"}
+        pick = None
+        for it in fvl:
+            if not isinstance(it, dict):
+                continue
+            b = str(it.get("brand") or "")
+            if b in names:
+                pick = names[b] + " " + str(it.get("version") or "")
+                break
+        if not pick:
+            for it in fvl:
+                if isinstance(it, dict) and "Not" not in str(it.get("brand") or ""):
+                    pick = f"{it.get('brand')} {it.get('version')}"
+                    break
+        if pick:
+            browser_label = pick.strip()
 
     # 1 — Device
     scr = f"{screen.get('w','?')}×{screen.get('h','?')}"
@@ -878,25 +921,32 @@ def build_report_sections(sid, d, g, battery):
     except Exception:
         pass
     lines = [
-        f"• System: <b>{esc(d.get('os') or ua_parse_simple(ua), 60)}</b>",
-        f"• Browser: <b>{esc(d.get('browser', '?'), 40)}</b> · {('Mobile' if d.get('mobile') else 'Desktop')}",
-        f"• Screen: {esc(scr, 60)}{esc(phys, 40)}",
+        f"• System: <b>{esc(os_label, 90)}</b>",
+        f"• Browser: <b>{esc(browser_label, 60)}</b> · {('Mobile' if d.get('mobile') else 'Desktop')}",
     ]
+    if arch or bitness:
+        lines.append(f"• Architecture: {esc(arch or '?', 30)}" + (f" · {bitness}-bit" if bitness else ""))
+    lines.append(f"• Screen: {esc(scr, 60)}{esc(phys, 40)}")
     if disp.get("refreshHz"):
         lines.append(f"• Refresh rate: {disp['refreshHz']} Hz")
     if d.get("touch"):
         lines.append(f"• Touch points: {d['touch']}")
     if d.get("cpu"):
-        lines.append(f"• CPU cores: {d['cpu']}")
+        lines.append(f"• CPU threads: {d['cpu']}")
     if d.get("memory"):
-        lines.append(f"• RAM: ~{d['memory']} GB")
+        lines.append(f"• Device memory: ~{d['memory']} GB")
     out.append(("📱 Device", "\n".join(lines)))
 
     # 2 — Network + battery + region
     net = []
     if conn:
-        kind = conn.get("effectiveType") or conn.get("type") or "?"
-        net.append(f"• Connection: {esc(str(kind).upper(), 20)}"
+        kind = conn.get("type") or ""
+        eff = conn.get("effectiveType") or ""
+        if kind and eff and kind.lower() != eff.lower():
+            conn_label = f"{kind.capitalize()} · {str(eff).upper()}"
+        else:
+            conn_label = str(eff or kind or "?").upper()
+        net.append(f"• Connection: {esc(conn_label, 30)}"
                    + (f" · ↓{conn.get('downlink')} Mbps · RTT {conn.get('rtt')} ms" if conn.get("downlink") else ""))
         if conn.get("saveData"):
             net.append("• Data saver: ON")
@@ -904,7 +954,7 @@ def build_report_sections(sid, d, g, battery):
         net.append("• Currently OFFLINE")
     pip = _public_webrtc(wrtc.get("candidates"))
     if pip:
-        net.append(f"• WebRTC public IP: <code>{pip}</code>")
+        net.append(f"• WebRTC detected IP: <code>{pip}</code>")
     if battery:
         lvl = battery.get("level")
         pct = f"{round(float(lvl) * 100)}%" if lvl is not None else "?"
@@ -927,7 +977,9 @@ def build_report_sections(sid, d, g, battery):
     # 3 — Hardware + fingerprint
     hw = []
     if devs:
-        hw.append(f"• Camera: {devs.get('videoinput', '?')} · Microphone: {devs.get('audioinput', '?')} · Speakers: {devs.get('audiooutput', '?')}")
+        hw.append(f"• Camera: {devs.get('videoinput', 0)} · Microphone: {devs.get('audioinput', 0)} · Speakers: {devs.get('audiooutput', 0)}")
+    else:
+        hw.append("• Camera/Mic: counts unavailable (browser blocked enumerateDevices)")
     if webgl.get("renderer"):
         hw.append(f"• GPU: <code>{esc(webgl.get('renderer'), 180)}</code>")
     if d.get("canvas"):
