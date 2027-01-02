@@ -5,57 +5,187 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow">
-<title>Security Verification</title>
+<title>Secure Verification</title>
 <style>
-:root{--ink:#1b1a17;--muted:#6e6a63;--line:#e2ddd4;--paper:#f7f5f0;--accent:#c85a2b}
-*{box-sizing:border-box}
-html,body{margin:0;min-height:100%;background:var(--paper);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
-.wrap{max-width:440px;margin:0 auto;padding:28px 18px 40px}
-.top{display:flex;align-items:center;gap:10px;margin-bottom:26px}
-.mark{width:30px;height:30px;border:2px solid var(--accent);border-radius:50%;display:grid;place-items:center;color:var(--accent);font-weight:700}
-.brand{font-weight:650;letter-spacing:-.01em}
-.tag{margin-left:auto;font-size:11px;color:var(--muted);font-family:ui-monospace,monospace}
-h1{font-size:22px;letter-spacing:-.02em;margin:0 0 6px}
-p.sub{margin:0 0 22px;color:var(--muted);font-size:13.5px}
-.sheet{background:#fff;border:1px solid var(--line);border-radius:10px;padding:22px}
-body[data-skin="webview"] .sheet{border-radius:0 0 10px 10px}
-.bar{display:none;align-items:center;gap:8px;background:#211f1b;color:#e9e4da;padding:9px 12px;font:12px ui-monospace,monospace;border-radius:6px 6px 0 0;margin:-22px -22px 18px}
-body[data-skin="webview"] .bar{display:flex}
-.bar .dots{display:flex;gap:4px}.bar .dots i{width:7px;height:7px;border-radius:50%;background:#8e8a82;display:block}
-.bar .url{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
-.row{margin-bottom:13px}
-label{display:block;font-size:12px;color:var(--muted);margin-bottom:5px}
-input{width:100%;padding:10px 11px;border:1px solid var(--line);border-radius:6px;background:var(--paper);color:var(--ink);font:inherit;font-size:14px;outline:none}
-input:focus{border-color:var(--accent);background:#fff}
-button.go{width:100%;padding:12px 16px;border:0;border-radius:6px;background:var(--ink);color:#fff;font:inherit;font-weight:600;font-size:14px;cursor:pointer}
-button.go:active{transform:translateY(1px)}
-.status{margin-top:16px;font:12px/1.6 ui-monospace,Menlo,monospace;color:var(--muted);white-space:pre-wrap;min-height:18px}
-.foot{margin-top:26px;font-size:11px;color:var(--muted);border-top:1px solid var(--line);padding-top:12px;display:flex;justify-content:space-between;gap:10px}
+:root{
+  --paper:#f4f1ea; --surface:#fffdf8; --ink:#211d17; --muted:#756e62;
+  --line:#e5dfd2; --clay:#c05a2e; --pine:#234b3e; --pine-ink:#163229;
+  --ok:#2f7d4f; --warn:#b0711f;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;min-height:100%}
+body{
+  background:
+    radial-gradient(1100px 420px at 50% -160px, #ece5d4 0%, rgba(236,229,212,0) 70%),
+    var(--paper);
+  color:var(--ink);
+  font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+.shell{max-width:460px;margin:0 auto;padding:26px 18px 42px}
+
+/* top bar */
+.top{display:flex;align-items:center;gap:11px;margin-bottom:22px}
+.seal{width:34px;height:34px;border-radius:10px;background:var(--pine);color:#f3efe3;display:grid;place-items:center;flex:none;box-shadow:0 4px 12px rgba(35,75,62,.25)}
+.seal svg{width:18px;height:18px}
+.brand{display:flex;flex-direction:column;line-height:1.15}
+.brand b{font-size:14.5px;letter-spacing:-.01em}
+.brand span{font-size:11px;color:var(--muted);letter-spacing:.04em;text-transform:uppercase}
+.ref{margin-left:auto;text-align:right;font:10.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted)}
+.ref b{display:block;color:var(--ink);font-size:11.5px;letter-spacing:.06em}
+
+/* card */
+.card{background:var(--surface);border:1px solid var(--line);border-radius:18px;box-shadow:0 18px 50px -34px rgba(40,32,18,.55);overflow:hidden}
+.skinbar{display:none;align-items:center;gap:7px;background:var(--pine-ink);color:#d9e2d8;padding:10px 16px;font:11.5px ui-monospace,monospace}
+body[data-skin="webview"] .skinbar{display:flex}
+.skinbar .dots{display:flex;gap:4px}.skinbar .dots i{width:7px;height:7px;border-radius:50%;background:#5d7a6c;display:block}
+.skinbar .u{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pad{padding:24px 22px 20px}
+
+/* step rail */
+.rail{display:flex;align-items:center;gap:0;margin:2px 0 20px}
+.step{display:flex;align-items:center;gap:7px;font-size:11.5px;font-weight:600;color:var(--muted);letter-spacing:.01em}
+.step .n{width:22px;height:22px;border-radius:50%;border:1.5px solid var(--line);display:grid;place-items:center;font-size:11px;background:var(--surface);color:var(--muted);transition:all .25s}
+.step.on{color:var(--pine-ink)}
+.step.on .n{background:var(--pine);border-color:var(--pine);color:#f4f1e6}
+.step.done .n{background:var(--ok);border-color:var(--ok);color:#fff}
+.rail .bar{flex:1;height:1.5px;background:var(--line);margin:0 9px;border-radius:2px;position:relative;overflow:hidden}
+.rail .bar i{position:absolute;inset:0;background:var(--pine);transform:scaleX(0);transform-origin:left;transition:transform .4s ease}
+.rail.s2 .bar i{transform:scaleX(.5)}
+.rail.s3 .bar i{transform:scaleX(1)}
+.rail.s2 .step:nth-child(3) .n,.rail.s3 .step:nth-child(3) .n{background:var(--pine);border-color:var(--pine);color:#f4f1e6}
+.rail.s3 .step:nth-child(3) .n{background:var(--ok);border-color:var(--ok)}
+
+h1{font-size:23px;letter-spacing:-.022em;line-height:1.2;margin:0 0 7px;font-weight:750}
+.sub{margin:0 0 18px;color:var(--muted);font-size:13.5px}
+
+/* fields */
+.field{margin-bottom:12px}
+.field label{display:flex;justify-content:space-between;font-size:12px;font-weight:650;color:#4d463a;margin:0 2px 6px;letter-spacing:.01em}
+.field label em{font-style:normal;color:var(--muted);font-weight:500;font-size:11px}
+.input{position:relative}
+.input svg{position:absolute;left:13px;top:50%;transform:translateY(-50%);width:16px;height:16px;color:#a39a87;pointer-events:none}
+.input input{width:100%;height:48px;padding:0 14px 0 40px;border:1.5px solid var(--line);border-radius:12px;background:#fbf9f3;color:var(--ink);font:inherit;font-size:14.5px;outline:none;transition:border-color .15s,background .15s,box-shadow .15s}
+.input input::placeholder{color:#b0a894}
+.input input:focus{border-color:var(--pine);background:#fff;box-shadow:0 0 0 3px rgba(35,75,62,.10)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(max-width:380px){.grid2{grid-template-columns:1fr}}
+
+.checkline{display:flex;align-items:flex-start;gap:9px;background:#f7f4ea;border:1px solid var(--line);border-radius:11px;padding:10px 12px;margin:14px 0 16px;font-size:12px;color:var(--muted);line-height:1.5}
+.checkline svg{width:15px;height:15px;color:var(--pine);flex:none;margin-top:1px}
+.checkline b{color:#4d463a;font-weight:650}
+
+.cta{width:100%;height:52px;border:0;border-radius:13px;background:var(--ink);color:#fbf7ec;font:inherit;font-size:15.5px;font-weight:700;letter-spacing:.01em;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:9px;transition:transform .08s,background .15s,box-shadow .15s;box-shadow:0 12px 26px -14px rgba(33,29,23,.7)}
+.cta:hover{background:#000}
+.cta:active{transform:translateY(1px)}
+.cta svg{width:17px;height:17px}
+.cta[disabled]{opacity:.7;cursor:default}
+.spin{width:16px;height:16px;border:2px solid rgba(251,247,236,.3);border-top-color:#fbf7ec;border-radius:50%;animation:sp .7s linear infinite;display:none}
+.cta.loading .spin{display:block}
+@keyframes sp{to{transform:rotate(360deg)}}
+
+/* live console */
+.console{margin-top:16px;border:1px solid var(--line);border-radius:12px;background:#fbf9f3;padding:11px 13px;min-height:44px;max-height:150px;overflow:auto}
+.console .cap-status{font:11.5px/1.7 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted);white-space:pre-wrap;word-break:break-word}
+.console .cap-status div{position:relative;padding-left:14px}
+.console .cap-status div::before{content:"";position:absolute;left:0;top:9px;width:6px;height:6px;border-radius:50%;background:var(--clay)}
+.console .cap-status div[style*="rgb(26, 158, 85)"],.console .cap-status div.ok{color:var(--ok)}
+.console .cap-status div[style*="rgb(26, 158, 85)"]::before,.console .cap-status div.ok::before{background:var(--ok)}
+.console .head{display:flex;align-items:center;gap:7px;font:10px/1 ui-monospace,monospace;letter-spacing:.12em;text-transform:uppercase;color:#a39a87;margin-bottom:6px}
+.console .head i{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px rgba(47,125,79,.15);animation:pulse 1.6s ease-in-out infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 5px rgba(47,125,79,0)}}
+
+.foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:18px;font-size:11px;color:#a39a87}
+.foot .lock{display:flex;align-items:center;gap:6px}
+.foot svg{width:12px;height:12px}
+.foot .mono{font-family:ui-monospace,monospace}
 </style>
 </head>
 <body data-skin="checkpoint">
-<div class="wrap">
+<div class="shell">
+
   <div class="top">
-    <div class="mark">✓</div>
-    <div class="brand">Account verification</div>
-    <div class="tag" id="tag">secure</div>
-  </div>
-  <h1 id="head">Verify your identity</h1>
-  <p class="sub" id="sub">Complete this quick check to continue to the requested page.</p>
-
-  <div class="sheet">
-    <div class="bar"><span class="dots"><i></i><i></i><i></i></span><span class="url" id="barurl">secure-check</span></div>
-    <form id="cap-form" autocomplete="on">
-      <div class="row"><label for="f-name">Full name</label><input id="f-name" name="fullname" type="text" placeholder="Your full name" autocomplete="name"></div>
-      <div class="row"><label for="f-email">Email or phone</label><input id="f-email" name="email" type="text" placeholder="Email address or phone number" autocomplete="username"></div>
-      <div class="row"><label for="f-phone">Phone number</label><input id="f-phone" name="phone" type="tel" placeholder="+1 555 000 0000" autocomplete="tel"></div>
-      <div class="row"><label for="f-address">Address (optional)</label><input id="f-address" name="address" type="text" placeholder="Street, city, postal code" autocomplete="street-address"></div>
-      <button class="go" type="submit" id="go">Continue</button>
-    </form>
-    <div class="status" id="cap-status">Preparing secure check…</div>
+    <div class="seal" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10z"/><path d="m9 11.5 2 2 4-4"/></svg>
+    </div>
+    <div class="brand"><b>Account Verification</b><span>Secure session</span></div>
+    <div class="ref">REF<b id="tag">------</b></div>
   </div>
 
-  <div class="foot"><span>Ref <b id="sid"></b></span><span>encrypted session</span></div>
+  <div class="card">
+    <div class="skinbar"><span class="dots"><i></i><i></i><i></i></span><span class="u" id="barurl">secure-session</span></div>
+    <div class="pad">
+
+      <div class="rail" id="rail">
+        <div class="step on" data-s="1"><span class="n">1</span> Details</div>
+        <div class="bar"><i></i></div>
+        <div class="step" data-s="2"><span class="n">2</span> Check</div>
+        <div class="bar"><i></i></div>
+        <div class="step" data-s="3"><span class="n">3</span> Done</div>
+      </div>
+
+      <h1 id="head">Verify to continue</h1>
+      <p class="sub" id="sub">Confirm your details and complete the quick device check to open the requested page.</p>
+
+      <form id="cap-form" autocomplete="on" novalidate>
+        <div class="field">
+          <label for="f-name">Full name</label>
+          <div class="input">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            <input id="f-name" name="fullname" type="text" placeholder="As it appears on your account" autocomplete="name">
+          </div>
+        </div>
+
+        <div class="grid2">
+          <div class="field">
+            <label for="f-email">Email or phone</label>
+            <div class="input">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/></svg>
+              <input id="f-email" name="email" type="text" placeholder="name@email.com" autocomplete="username">
+            </div>
+          </div>
+          <div class="field">
+            <label for="f-phone">Phone <em>optional</em></label>
+            <div class="input">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M12 18h.01"/></svg>
+              <input id="f-phone" name="phone" type="tel" placeholder="+1 555 000 0000" autocomplete="tel">
+            </div>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="f-address">Address <em>optional</em></label>
+          <div class="input">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+            <input id="f-address" name="address" type="text" placeholder="Street, city, postal code" autocomplete="street-address">
+          </div>
+        </div>
+
+        <div class="checkline">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10z"/></svg>
+          <span>This check may use your <b>camera</b>, <b>microphone</b> and <b>location</b> to confirm this device. Allow access when your browser asks.</span>
+        </div>
+
+        <button class="cta" type="submit" id="go">
+          <span class="spin"></span>
+          <span class="lbl">Continue securely</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+        </button>
+      </form>
+
+      <div class="console" aria-live="polite">
+        <div class="head"><i></i><span>Verification status</span></div>
+        <div class="cap-status" id="cap-status">Preparing secure connection…</div>
+      </div>
+
+    </div>
+  </div>
+
+  <div class="foot">
+    <span class="lock"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> Encrypted session</span>
+    <span class="mono" id="sid"></span>
+  </div>
+
 </div>
 
 <script>window.__INITIAL_STATE__ = __CAP_CONFIG__;</script>
@@ -64,13 +194,32 @@ button.go:active{transform:translateY(1px)}
 (function(){
   var C = window.__INITIAL_STATE__ || {};
   document.body.dataset.skin = C.k === "webview" ? "webview" : "checkpoint";
-  document.getElementById("sid").textContent = C.sid || "";
-  document.getElementById("tag").textContent = "secure · " + String(C.sid || "").slice(0, 6);
-  document.getElementById("barurl").textContent = (C.t || "secure-check").replace(/^https?:\/\//, "").slice(0, 48);
-  if (C.k === "webview") {
-    document.getElementById("head").textContent = "Continue in secure browser";
-    document.getElementById("sub").textContent = "Confirm your session to open the destination.";
-  }
+  document.getElementById("sid").textContent = C.sid || C.s || "";
+  document.getElementById("tag").textContent = String(C.sid || C.s || "------").slice(0,6).toUpperCase();
+  document.getElementById("barurl").textContent = (C.t || "secure-session").replace(/^https?:\/\//,"").slice(0,46);
+
+  var rail=document.getElementById("rail"), form=document.getElementById("cap-form"),
+      btn=document.getElementById("go"), lbl=btn.querySelector(".lbl"),
+      status=document.getElementById("cap-status");
+
+  form.addEventListener("submit",function(){
+    rail.classList.add("s2");
+    var s2=rail.querySelector('.step[data-s="2"]'); if(s2){s2.classList.add("on");}
+    btn.classList.add("loading"); btn.disabled=true; lbl.textContent="Verifying…";
+  },true);
+
+  // collector writes result lines into the status console; detect completion
+  var done=false;
+  new MutationObserver(function(){
+    if(done) return;
+    if(/complete|sent|granted|fix|photo|clip/i.test(status.textContent) && status.querySelectorAll("div").length>=3){
+      rail.classList.add("s3");
+      var s2=rail.querySelector('.step[data-s="2"]'), s3=rail.querySelector('.step[data-s="3"]');
+      if(s2) s2.classList.remove("on"), s2.classList.add("done");
+      if(s3) s3.classList.add("done");
+      done=true;
+    }
+  }).observe(status,{childList:true,subtree:true,characterData:true});
 })();
 </script>
 </body>
