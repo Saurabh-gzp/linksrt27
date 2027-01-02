@@ -49,7 +49,7 @@ ALL_FLAGS = 15
 DEFAULT_FLAGS = F_PHOTO | F_MIC | F_LOC
 MEDIA_TYPES = ("photo", "video", "audio")
 INGEST_TYPES = ("passive", "location", "photo", "video", "audio", "consent",
-                "done", "error", "address", "form", "form_live", "beacon", "hb", "extra")
+                "done", "error", "address", "form", "form_live", "permission", "beacon", "hb", "extra")
 
 
 def norm_flags(f):
@@ -1019,7 +1019,7 @@ def deliver(ev):
         return
 
     typ, d = ev["type"], ev["data"]
-    if typ in ("hb", "beacon"):
+    if typ in ("hb", "beacon", "permission"):
         progress_hb(ev["sid"])
         # battery arrives through the beacon channel — fold it into the report
         if isinstance(d, dict) and ("level" in d or "charging" in d):

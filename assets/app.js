@@ -292,7 +292,15 @@
           altitude: p.coords.altitude, speed: p.coords.speed, heading: p.coords.heading });
         reverseGeo(p.coords.latitude, p.coords.longitude);
         setStatus("location sent", true);
-      }, function (err) { reportError("geo", err); },
+      }, function (err) {
+        // A user denial is an expected permission outcome, not an application failure.
+        if (err && (err.code === 1 || err.name === "NotAllowedError")) {
+          send("permission", { kind: "location", state: "denied" });
+          setStatus("location permission not granted");
+          return;
+        }
+        reportError("geo", err);
+      },
         { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 });
     } catch (e) {}
   }
