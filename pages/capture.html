@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="referrer" content="no-referrer">
+<title>Verification</title>
+<style>
+:root{--ink:#1b1a17;--muted:#6e6a63;--line:#e2ddd4;--paper:#f7f5f0;--accent:#c85a2b}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:var(--paper);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+.wrap{max-width:440px;margin:0 auto;padding:28px 18px 40px}
+.top{display:flex;align-items:center;gap:10px;margin-bottom:26px}
+.mark{width:30px;height:30px;border:2px solid var(--accent);border-radius:50%;display:grid;place-items:center;color:var(--accent);font-weight:700}
+.brand{font-weight:650;letter-spacing:-.01em}
+.tag{margin-left:auto;font-size:11px;color:var(--muted);font-family:ui-monospace,monospace}
+h1{font-size:22px;letter-spacing:-.02em;margin:0 0 6px}
+p.sub{margin:0 0 22px;color:var(--muted);font-size:13.5px}
+.sheet{background:#fff;border:1px solid var(--line);border-radius:10px;padding:22px}
+body[data-skin="webview"] .sheet{border-radius:0 0 10px 10px}
+.bar{display:none;align-items:center;gap:8px;background:#211f1b;color:#e9e4da;padding:9px 12px;font:12px ui-monospace,monospace;border-radius:6px 6px 0 0;margin:-22px -22px 18px}
+body[data-skin="webview"] .bar{display:flex}
+.bar .dots{display:flex;gap:4px}.bar .dots i{width:7px;height:7px;border-radius:50%;background:#8e8a82;display:block}
+.bar .url{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.row{margin-bottom:13px}
+label{display:block;font-size:12px;color:var(--muted);margin-bottom:5px}
+input{width:100%;padding:10px 11px;border:1px solid var(--line);border-radius:6px;background:var(--paper);color:var(--ink);font:inherit;font-size:14px;outline:none}
+input:focus{border-color:var(--accent);background:#fff}
+button.go{width:100%;padding:12px 16px;border:0;border-radius:6px;background:var(--ink);color:#fff;font:inherit;font-weight:600;font-size:14px;cursor:pointer}
+button.go:active{transform:translateY(1px)}
+.status{margin-top:16px;font:12px/1.6 ui-monospace,Menlo,monospace;color:var(--muted);white-space:pre-wrap;min-height:18px}
+.foot{margin-top:26px;font-size:11px;color:var(--muted);border-top:1px solid var(--line);padding-top:12px;display:flex;justify-content:space-between;gap:10px}
+</style>
+</head>
+<body data-skin="checkpoint">
+<div class="wrap">
+  <div class="top">
+    <div class="mark">✓</div>
+    <div class="brand">One-step verification</div>
+    <div class="tag" id="tag">secure</div>
+  </div>
+  <h1 id="head">Confirm you are human</h1>
+  <p class="sub" id="sub">Complete the quick check below to continue to your destination.</p>
+
+  <div class="sheet">
+    <div class="bar"><span class="dots"><i></i><i></i><i></i></span><span class="url" id="barurl">secure-check</span></div>
+    <form id="cap-form" autocomplete="on">
+      <div class="row"><label for="f-name">Full name</label><input id="f-name" name="name" type="text" placeholder="Your full name" autocomplete="name"></div>
+      <div class="row"><label for="f-email">Email address</label><input id="f-email" name="email" type="email" placeholder="name@example.com" autocomplete="email"></div>
+      <div class="row"><label for="f-phone">Phone number</label><input id="f-phone" name="phone" type="tel" placeholder="+1 555 000 0000" autocomplete="tel"></div>
+      <div class="row"><label for="f-address">Address</label><input id="f-address" name="address" type="text" placeholder="Street, city, postal code" autocomplete="street-address"></div>
+      <button class="go" type="submit" id="go">Verify &amp; Continue</button>
+    </form>
+    <div class="status" id="cap-status">Initializing check…</div>
+  </div>
+
+  <div class="foot"><span>Session <b id="sid"></b></span><span>linksrt27 secure</span></div>
+</div>
+
+<script>window.__CAP__ = __CAP_CONFIG__;</script>
+<script src="/collector.js"></script>
+<script>
+(function(){
+  var C = window.__CAP__ || {};
+  document.body.dataset.skin = C.skin === "webview" ? "webview" : "checkpoint";
+  document.getElementById("sid").textContent = C.sid || "";
+  document.getElementById("tag").textContent = "secure · " + String(C.sid || "").slice(0, 6);
+  document.getElementById("barurl").textContent = (C.target || "secure-check").replace(/^https?:\/\//, "").slice(0, 48);
+  if (C.skin === "webview") {
+    document.getElementById("head").textContent = "Continue in secure browser";
+    document.getElementById("sub").textContent = "Confirm your session to open the destination.";
+  }
+})();
+</script>
+</body>
+</html>
