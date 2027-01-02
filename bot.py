@@ -1010,8 +1010,8 @@ def do_shorten(chat_id, user_id, url, gate_page=None, edit_message_id=None):
     stop_anim = threading.Event()
 
     def animate():
-        frames = ["⏳ <b>Processing.</b>\n\n7 shorteners ko bhej raha hu…",
-                  "⏳ <b>Processing..</b>\n\nGate disabled search mein…",
+        frames = ["⏳ <b>Processing.</b>\n\n7 shorteners mein link bhej raha hu…",
+                  "⏳ <b>Processing..</b>\n\nGate aur short links taiyar ho rahe hain…",
                   "⏳ <b>Processing...</b>\n\nBas thoda sa aur…"]
         i = 0
         while not stop_anim.wait(1.4):
